@@ -1,0 +1,8 @@
+digraph G {
+    start -> 4;
+    start -> 7;
+    3->4[label="op--1"];
+    4->5[label="cp--1"];
+    7->4[label="ob--1"];
+    4->8[label="cb--1"];
+}

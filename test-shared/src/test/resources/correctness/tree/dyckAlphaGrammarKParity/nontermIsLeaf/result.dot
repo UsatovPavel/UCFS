@@ -1,0 +1,67 @@
+digraph g {
+labelloc="t"
+label=""
+subgraph cluster_0{
+labelloc="t"
+_0_0 [label = "0     Nonterminal S, input: [4, 4]", shape = invtrapezium]
+_0_1 [label = "1     Range , input: [4, 4], rsm: [S_0, S_1]", shape = ellipse]
+_0_2 [label = "2     Nonterminal Sp, input: [4, 4]", shape = invtrapezium]
+_0_3 [label = "3     Range , input: [4, 4], rsm: [Sp_0, Sp_0]", shape = ellipse]
+_0_4 [label = "4     Epsilon RSM: Sp_0, input: [4, 4]", shape = invhouse]
+_0_0->_0_1
+_0_1->_0_2
+_0_2->_0_3
+_0_3->_0_4
+}
+
+subgraph cluster_1{
+labelloc="t"
+_1_0 [label = "0     Nonterminal S, input: [7, 7]", shape = invtrapezium]
+_1_1 [label = "1     Range , input: [7, 7], rsm: [S_0, S_1]", shape = ellipse]
+_1_2 [label = "2     Nonterminal Sp, input: [7, 7]", shape = invtrapezium]
+_1_3 [label = "3     Range , input: [7, 7], rsm: [Sp_0, Sp_0]", shape = ellipse]
+_1_4 [label = "4     Epsilon RSM: Sp_0, input: [7, 7]", shape = invhouse]
+_1_0->_1_1
+_1_1->_1_2
+_1_2->_1_3
+_1_3->_1_4
+}
+
+subgraph cluster_2{
+labelloc="t"
+_2_0 [label = "0     Nonterminal S, input: [7, 8]", shape = invtrapezium]
+_2_1 [label = "1     Range , input: [7, 8], rsm: [S_0, S_1]", shape = ellipse]
+_2_2 [label = "10     Intermediate input: 8, rsm: Si_1, input: [4, 8]", shape = plain]
+_2_3 [label = "11     Range , input: [4, 8], rsm: [Si_0, Si_1]", shape = ellipse]
+_2_4 [label = "12     Range , input: [8, 8], rsm: [Si_1, Si_4]", shape = ellipse]
+_2_5 [label = "13     Terminal 'cb--1', input: [4, 8]", shape = rectangle]
+_2_6 [label = "14     Nonterminal Sp, input: [8, 8]", shape = invtrapezium]
+_2_7 [label = "15     Range , input: [8, 8], rsm: [Sp_0, Sp_0]", shape = ellipse]
+_2_8 [label = "16     Epsilon RSM: Sp_0, input: [8, 8]", shape = invhouse]
+_2_9 [label = "2     Nonterminal Sp, input: [7, 8]", shape = invtrapezium]
+_2_10 [label = "3     Range , input: [7, 8], rsm: [Sp_0, Sp_4]", shape = ellipse]
+_2_11 [label = "4     Intermediate input: 4, rsm: Sp_1, input: [7, 8]", shape = plain]
+_2_12 [label = "5     Range , input: [7, 4], rsm: [Sp_0, Sp_1]", shape = ellipse]
+_2_13 [label = "6     Range , input: [4, 8], rsm: [Sp_1, Sp_4]", shape = ellipse]
+_2_14 [label = "7     Terminal 'ob--1', input: [7, 4]", shape = rectangle]
+_2_15 [label = "8     Nonterminal Si, input: [4, 8]", shape = invtrapezium]
+_2_16 [label = "9     Range , input: [4, 8], rsm: [Si_0, Si_4]", shape = ellipse]
+_2_0->_2_1
+_2_1->_2_9
+_2_2->_2_3
+_2_2->_2_4
+_2_3->_2_5
+_2_4->_2_6
+_2_6->_2_7
+_2_7->_2_8
+_2_9->_2_10
+_2_10->_2_11
+_2_11->_2_12
+_2_11->_2_13
+_2_12->_2_14
+_2_13->_2_15
+_2_15->_2_16
+_2_16->_2_2
+}
+
+}
