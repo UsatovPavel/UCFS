@@ -31,11 +31,24 @@ object BatchedGll {
         consume: (Set<RangeSppfNode<V>>) -> Unit,
     ) {
         require(batchSize > 0) { "batchSize must be positive" }
-        val sources = input.getInputStartVertices().iterator()
-        while (sources.hasNext()) {
+        forEachBatch(startState, input, input.getInputStartVertices(), batchSize, reachabilityOnly, consume)
+    }
+
+    /** Select a query source universe without copying the graph or changing its stored start vertices. */
+    fun <V, L : ILabel> forEachBatch(
+        startState: RsmState,
+        input: IInputGraph<V, L>,
+        sources: Set<V>,
+        batchSize: Int,
+        reachabilityOnly: Boolean = false,
+        consume: (Set<RangeSppfNode<V>>) -> Unit,
+    ) {
+        require(batchSize > 0) { "batchSize must be positive" }
+        val sourceIterator = sources.iterator()
+        while (sourceIterator.hasNext()) {
             val batch = LinkedHashSet<V>()
-            while (batch.size < batchSize && sources.hasNext()) {
-                batch.add(sources.next())
+            while (batch.size < batchSize && sourceIterator.hasNext()) {
+                batch.add(sourceIterator.next())
             }
             runBatch(startState, input, batch, reachabilityOnly, consume)
         }

@@ -150,6 +150,21 @@ class BatchedGllTest {
     }
 
     @Test
+    fun explicitQuerySourcesDoNotMutateOriginalStarts() {
+        val input = graph(3)
+        input.addEdge(0, TerminalInputLabel(a), 1)
+        input.addEdge(1, TerminalInputLabel(b), 2)
+        input.addEdge(3, TerminalInputLabel(a), 4)
+        input.addEdge(4, TerminalInputLabel(b), 5)
+        val answer = mutableSetOf<Pair<Int, Int>>()
+        BatchedGll.forEachBatch(balanced(), input, setOf(0), 1) { roots ->
+            answer.addAll(pairs(roots))
+        }
+        assertEquals(setOf(0 to 0, 0 to 2), answer)
+        assertEquals(setOf(3), input.startVertices)
+    }
+
+    @Test
     fun everySourceAppearsOnceAndBatchSizeIsRespected() {
         val input = graph(0, 1, 2, 3, 4)
         val batches = mutableListOf<Set<Int>>()
