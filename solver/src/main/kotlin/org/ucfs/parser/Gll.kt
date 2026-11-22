@@ -68,6 +68,7 @@ class Gll<VertexType, LabelType : ILabel> private constructor(
                     collectTerminalProvenance, terminalSink), reachabilityOnly,
                 descriptorProbeLimit,
             )
+            context.returnLookahead = java.lang.Boolean.getBoolean("ucfs.gll.return-lookahead")
             if (reachabilityOnly && java.lang.Boolean.getBoolean("ucfs.reach.compact")) {
                 context.recognitionEmpty = getEmptyRange()
                 context.compactRecognition = true
@@ -91,6 +92,7 @@ class Gll<VertexType, LabelType : ILabel> private constructor(
     private fun handlePoppedGssEdge(
         poppedGssEdge: GssEdge<VertexType>, descriptor: Descriptor<VertexType>, childSppf: RangeSppfNode<VertexType>
     ) {
+        if (!canResume(ctx, poppedGssEdge.state, descriptor.inputPosition)) return
         if (ctx.compactRecognition) {
             ctx.descriptors.add(Descriptor(descriptor.inputPosition, poppedGssEdge.gssNode,
                 poppedGssEdge.state, ctx.recognitionEmpty))

@@ -86,6 +86,7 @@ interface IGll<InputNodeType, LabelType : ILabel> {
         ctx.descriptors.add(newDescriptor)
 
         for (rangeToPop in positionToPops) {
+            if (!canResume(ctx, destinationRsmState, rangeToPop.inputTo)) continue
             if (ctx.compactRecognition) {
                 ctx.descriptors.add(Descriptor(rangeToPop.inputTo, descriptor.gssNode,
                     destinationRsmState, ctx.recognitionEmpty))

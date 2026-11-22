@@ -24,6 +24,11 @@ class CompactRecognitionTest {
         try {System.setProperty(key,compact.toString());return body()}
         finally {if(old==null)System.clearProperty(key)else System.setProperty(key,old)}
     }
+    private fun <T> withoutLookahead(body:()->T):T {
+        val key="ucfs.gll.return-lookahead";val old=System.getProperty(key)
+        try{System.setProperty(key,"false");return body()}
+        finally{if(old==null)System.clearProperty(key)else System.setProperty(key,old)}
+    }
     private fun nt(name:String,nullable:Boolean=false):Nonterminal = Nonterminal(name).also {
         it.startState=RsmState(it,isStart=true,isFinal=nullable)
     }
@@ -42,7 +47,7 @@ class CompactRecognitionTest {
         return wrap(s) to input
     }
     @Test
-    fun keepsTheSameAnswerWithoutRetainingDeadPrefixRanges() {
+    fun keepsTheSameAnswerWithoutRetainingDeadPrefixRanges() = withoutLookahead {
         val (start,input)=deadReturns()
         val baseline=mode(false){Gll.gll(start,input,true).also {assertEquals(setOf(0 to 2),pairs(it.parse()))}}
         val candidate=mode(true){Gll.gll(start,input,true).also {assertEquals(setOf(0 to 2),pairs(it.parse()))}}
@@ -52,7 +57,7 @@ class CompactRecognitionTest {
         println("CompactRangeRetention old=$old compact=$compact")
     }
     @Test
-    fun allControlDescriptorsShareOneEmptyMarker() {
+    fun allControlDescriptorsShareOneEmptyMarker() = withoutLookahead {
         val (start,input)=deadReturns()
         val candidate=mode(true){Gll.gll(start,input,true).also {it.parse()}}
         val keys=handledDescriptorsForProbe(candidate.ctx.descriptors)
