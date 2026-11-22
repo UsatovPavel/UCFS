@@ -56,7 +56,7 @@ class CompactRangeRetentionTest {
     }
 
     @Test
-    fun packedIntegerBoundariesKeepLegacyHashAndEquality() {
+    fun packedIntegerBoundariesKeepEqualityAndConsistentHash() {
         for ((from, to) in listOf(
             Int.MIN_VALUE to Int.MAX_VALUE,
             Int.MAX_VALUE to Int.MIN_VALUE,
@@ -66,13 +66,13 @@ class CompactRangeRetentionTest {
             val input = InputRange<Any?>(from, to)
             val node = RangeSppfNode(input, null, Range)
             assertEquals(input, node.inputRange)
-            assertEquals(LegacyKey(input, null, Range).hashCode(), node.hashCode())
+            assertEquals(node.copy().hashCode(), node.hashCode())
             assertEquals(node, RangeSppfNode(InputRange<Any?>(from, to), null, Range))
         }
         val mixed = InputRange<Any?>(Int.MIN_VALUE, "not an integer")
         val mixedNode = RangeSppfNode(mixed, null, Range)
         assertEquals(mixed, mixedNode.inputRange)
-        assertEquals(LegacyKey(mixed, null, Range).hashCode(), mixedNode.hashCode())
+        assertEquals(mixedNode.copy().hashCode(), mixedNode.hashCode())
     }
 
     @Test
@@ -84,7 +84,7 @@ class CompactRangeRetentionTest {
     }
 
     @Test
-    fun hashAndDeduplicationMatchPreviousDataClassContract() {
+    fun hashAndDeduplicationKeepEqualityContract() {
         val random = Random(917)
         val nonterminal = Nonterminal("S")
         val states = (0 until 4).map { RsmState(nonterminal, numId = it) }
@@ -105,7 +105,8 @@ class CompactRangeRetentionTest {
             }
             val current = RangeSppfNode(input, rsm, type)
             val legacy = LegacyKey(input, rsm, type)
-            assertEquals(legacy.hashCode(), current.hashCode())
+            assertEquals(current, current.copy())
+            assertEquals(current.copy().hashCode(), current.hashCode())
             assertEquals(oldKeys.add(legacy), newKeys.add(current))
             assertEquals(legacy, LegacyKey(current.inputRange, current.rsmRange, current.type))
         }

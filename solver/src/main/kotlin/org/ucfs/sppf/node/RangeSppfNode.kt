@@ -150,13 +150,20 @@ class RangeSppfNode<VertexType>(
     }
 
     override fun hashCode(): Int {
-        var result = when {
+        val inputHash = when {
             !hasInputRange -> 0
             packedInput -> InputRange.hashOfInts((packedIntEndpoints shr 32).toInt(), packedIntEndpoints.toInt())
             else -> InputRange.hashOf(storedInputFrom, storedInputTo)
         }
-        result = 31 * result + if (storedRsmFrom != null) 31 * storedRsmFrom.hashCode() + storedRsmTo!!.hashCode() else 0
-        return 31 * result + type.hashCode()
+        // Polynomial pairs (31 * from + to) collapse grids of grammar slots
+        // and middle vertices before the interner can spread the hash. Mix
+        // each pair while both components are still available.
+        val rsmHash = if (storedRsmFrom == null) 0
+            else InputRange.hashOf(storedRsmFrom, storedRsmTo)
+        val typeHash = if (type is IntermediateType<*>)
+            InputRange.hashOf(type.grammarSlot, type.inputPosition)
+        else type.hashCode()
+        return InputRange.hashOfInts(InputRange.hashOfInts(inputHash, rsmHash), typeHash)
     }
 
     override fun toString(): String = "RangeSppfNode(inputRange=$inputRange, rsmRange=$rsmRange, type=$type)"
