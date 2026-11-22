@@ -27,6 +27,10 @@ class Context<InputNodeType, LabelType : ILabel>(
 
 ) {
 
+    // Selected by the GLL factory only for recognition, never full SPPF.
+    internal var compactRecognition = false
+    internal lateinit var recognitionEmpty: RangeSppfNode<InputNodeType>
+
     /**
      * Collection of descriptors
      */

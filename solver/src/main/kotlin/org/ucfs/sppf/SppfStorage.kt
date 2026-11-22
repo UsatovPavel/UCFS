@@ -35,6 +35,10 @@ open class SppfStorage<InputEdgeType>(
      */
     private val createdSppfNodes: OpenAddressingInterner<RangeSppfNode<InputEdgeType>>? =
         if (reachabilityOnly && !internReachRanges) null else OpenAddressingInterner()
+    /** Retained canonical nodes; zero when global interning is disabled. */
+    internal val internedNodeCount: Int
+        get() = createdSppfNodes?.size ?: 0
+
     private val collectedTerminals: HashSet<SppfTerminalEdge<InputEdgeType>>? =
         if (collectTerminalProvenance && terminalSink == null) HashSet() else null
     private val childIndexes = IdentityHashMap<RangeSppfNode<InputEdgeType>, HashSet<RangeSppfNode<InputEdgeType>>>()

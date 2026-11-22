@@ -62,15 +62,17 @@ class Gll<VertexType, LabelType : ILabel> private constructor(
                 "ucfs.reach.probe.descriptors must be positive"
             }
             val internReachRanges = !reachabilityOnly || System.getProperty("ucfs.reach.intern") != "false"
-            return Gll(
-                Context(
-                    startState, finalState, inputGraph,
-                    SppfStorage(reachabilityOnly, probeLimit, internReachRanges,
-                        collectTerminalProvenance, terminalSink), reachabilityOnly,
-                    descriptorProbeLimit
-                ),
-                IntersectionEngine,
+            val context = Context(
+                startState, finalState, inputGraph,
+                SppfStorage(reachabilityOnly, probeLimit, internReachRanges,
+                    collectTerminalProvenance, terminalSink), reachabilityOnly,
+                descriptorProbeLimit,
             )
+            if (reachabilityOnly && java.lang.Boolean.getBoolean("ucfs.reach.compact")) {
+                context.recognitionEmpty = getEmptyRange()
+                context.compactRecognition = true
+            }
+            return Gll(context, IntersectionEngine)
         }
     }
 
@@ -89,6 +91,11 @@ class Gll<VertexType, LabelType : ILabel> private constructor(
     private fun handlePoppedGssEdge(
         poppedGssEdge: GssEdge<VertexType>, descriptor: Descriptor<VertexType>, childSppf: RangeSppfNode<VertexType>
     ) {
+        if (ctx.compactRecognition) {
+            ctx.descriptors.add(Descriptor(descriptor.inputPosition, poppedGssEdge.gssNode,
+                poppedGssEdge.state, ctx.recognitionEmpty))
+            return
+        }
         val leftRange = poppedGssEdge.matchedRange
         val startRsmState = if (poppedGssEdge.matchedRange.type is EmptyType) poppedGssEdge.gssNode.rsm
         else poppedGssEdge.matchedRange.rsmTo
@@ -126,7 +133,15 @@ class Gll<VertexType, LabelType : ILabel> private constructor(
     }
 
     private fun handleTerminalRsmState(descriptor: Descriptor<VertexType>) {
-        val matchedRange = if (descriptor.sppfNode.type is EmptyType) {
+        val matchedRange = if (ctx.compactRecognition) {
+            // A recognizer prefix is determined by (GSS entry, slot, position).
+            // Materialize only the completion needed by pop/result consumers.
+            ctx.sppfStorage.addNonterminalNode(
+                InputRange(descriptor.gssNode.inputPosition, descriptor.inputPosition),
+                RsmRange(descriptor.gssNode.rsm, descriptor.rsmState),
+                descriptor.gssNode.rsm,
+            )
+        } else if (descriptor.sppfNode.type is EmptyType) {
             val node = getEpsilonRange(descriptor)
             //TODO fix
             // dirty hack: in fact it's equivavelnt descriptors

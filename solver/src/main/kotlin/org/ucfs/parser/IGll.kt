@@ -66,7 +66,7 @@ interface IGll<InputNodeType, LabelType : ILabel> {
 
             val gssNode = ctx.gss.getOrCreateNode(startVertex, ctx.fictiveStartState)
             val startDescriptor = Descriptor(
-                startVertex, gssNode, ctx.fictiveStartState, getEmptyRange()
+                startVertex, gssNode, ctx.fictiveStartState, if (ctx.compactRecognition) ctx.recognitionEmpty else getEmptyRange()
             )
             ctx.descriptors.add(startDescriptor)
         }
@@ -81,11 +81,16 @@ interface IGll<InputNodeType, LabelType : ILabel> {
         )
 
         var newDescriptor = Descriptor(
-            descriptor.inputPosition, newGssNode, rsmStartState, getEmptyRange()
+            descriptor.inputPosition, newGssNode, rsmStartState, if (ctx.compactRecognition) ctx.recognitionEmpty else getEmptyRange()
         )
         ctx.descriptors.add(newDescriptor)
 
         for (rangeToPop in positionToPops) {
+            if (ctx.compactRecognition) {
+                ctx.descriptors.add(Descriptor(rangeToPop.inputTo, descriptor.gssNode,
+                    destinationRsmState, ctx.recognitionEmpty))
+                continue
+            }
             val leftSubRange = descriptor.sppfNode
             val rightSubRange = ctx.sppfStorage.addNonterminalNode(
                 rangeToPop.inputRange!!,
@@ -111,6 +116,11 @@ interface IGll<InputNodeType, LabelType : ILabel> {
         destinationRsmState: RsmState,
         terminal: ITerminal
     ) {
+        if (ctx.compactRecognition) {
+            ctx.descriptors.add(Descriptor(inputEdge.targetVertex, descriptor.gssNode,
+                destinationRsmState, ctx.recognitionEmpty))
+            return
+        }
         val terminalSppfNode = ctx.sppfStorage.addNode(
             InputRange(
                 descriptor.inputPosition,
