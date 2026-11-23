@@ -79,6 +79,7 @@ class Gll<VertexType, LabelType : ILabel> private constructor(
             val grouped = java.lang.Boolean.getBoolean("ucfs.gll.grouped-returns")
             val prefix = compact && java.lang.Boolean.getBoolean("ucfs.gll.prefix-scc")
             val endpointPops = compact && java.lang.Boolean.getBoolean("ucfs.reach.endpoint-pops")
+            val shareCompletions = java.lang.Boolean.getBoolean("ucfs.gll.share-completion-ends")
             val progress = java.lang.Boolean.getBoolean("ucfs.gll.progress")
             fun newContext(usePreparedMemo: Boolean): Context<VertexType, LabelType> {
                 val finalState = startState.outgoingEdges[0].destinationState
@@ -99,10 +100,13 @@ class Gll<VertexType, LabelType : ILabel> private constructor(
                     context.deferredReturns = DeferredReturnGroups(inputGraph) { caller, destination, target ->
                         context.descriptors.add(Descriptor(target, caller, destination, context.recognitionEmpty))
                     }
-                    if (endpointPops) context.deferredReturns!!.oldEnds = { callee, visit ->
-                        val completions = context.recognitionCompletions
-                        if (completions == null) callee.popped.forEach { visit(it.inputTo) }
-                        else completions.forEach(callee, visit)
+                    if (endpointPops) {
+                        if (shareCompletions) context.deferredReturns!!.shareHistories { context.recognitionCompletions }
+                        else context.deferredReturns!!.oldEnds = { callee, visit ->
+                            val completions = context.recognitionCompletions
+                            if (completions == null) callee.popped.forEach { visit(it.inputTo) }
+                            else completions.forEach(callee, visit)
+                        }
                     }
                 }
                 if (prefix || endpointPops) {

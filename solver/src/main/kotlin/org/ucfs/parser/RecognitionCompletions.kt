@@ -18,6 +18,8 @@ internal class RecognitionCompletions<V>(
         var exceptions: HashSet<Any>? = null
         var exceptionHighWater = 0
         var disabled = false
+        var replayLog: ArrayList<Any>? = null
+        var replayBorrowers = 0L
     }
     // A GSS node's old popped field was owned by that physical node, not by equals().
     private val histories = IdentityHashMap<GssNode<V>, History>()
@@ -34,6 +36,8 @@ internal class RecognitionCompletions<V>(
     var cacheControlChecks: Long = 0
         private set
     var cacheHits: Long = 0
+        private set
+    var replayLogEntries: Long = 0
         private set
 
     fun record(node: GssNode<V>, end: V): Boolean = record(node, end, null)
@@ -91,7 +95,28 @@ internal class RecognitionCompletions<V>(
                 }
             }
         }
+        if (added) history.replayLog?.let { it.add(key); replayLogEntries++ }
         return added
+    }
+
+    /** Stable append order for an explicit borrowed history; does not publish acceptance proofs. */
+    fun replayView(node: GssNode<V>): CompletionReplayView<V> {
+        val history = histories.getOrPut(node) { History() }
+        val values = history.replayLog ?: ArrayList<Any>(history.ends.size).also { log ->
+            history.ends.forEach { log.add(it) }
+            history.replayLog = log
+            replayLogEntries += log.size
+        }
+        history.replayBorrowers++
+        return CompletionReplayView(values, nullEndpoint) {
+            check(history.replayBorrowers > 0)
+            history.replayBorrowers--
+            if (history.replayBorrowers == 0L) {
+                check(history.replayLog === values)
+                history.replayLog = null
+                replayLogEntries -= values.size.toLong()
+            }
+        }
     }
 
     /** True proves an event at this control; false is unknown and requires ordinary membership. */
@@ -125,5 +150,29 @@ internal class RecognitionCompletions<V>(
 
     private companion object {
         val nullEndpoint = Any()
+    }
+}
+
+/** A prefix is selected by the consumer's notifications, not by the source's current size. */
+internal class CompletionReplayView<V>(values: ArrayList<Any>, private val nullKey: Any, onClose: () -> Unit) {
+    private var values: ArrayList<Any>? = values
+    private var release: (() -> Unit)? = onClose
+    val size: Int get() = checkNotNull(values).size
+    fun lastMatches(end: V): Boolean = checkNotNull(values).lastOrNull() == (end ?: nullKey)
+    fun containsPrefix(count: Int, end: V): Boolean {
+        val data = checkNotNull(values)
+        val key = end ?: nullKey
+        repeat(count) { if (data[it] == key) return true }
+        return false
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    fun at(index: Int): V = checkNotNull(values)[index].let { if (it === nullKey) null as V else it as V }
+
+    fun close() {
+        val action = release ?: return
+        release = null
+        values = null
+        action()
     }
 }

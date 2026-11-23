@@ -187,6 +187,7 @@ private fun <V, L : ILabel> reportRetention(ctx: Context<V, L>, processed: Long,
         "ranges=${ctx.sppfStorage.internedNodeCount};" +
         "cache_checks=${cache?.cacheChecks ?: 0};cache_control_checks=${cache?.cacheControlChecks ?: 0};" +
         "cache_hits=${cache?.cacheHits ?: 0};cache_rows=${cache?.activeCacheRows ?: 0};" +
+        "history_replay_log_entries=${cache?.replayLogEntries ?: 0};" +
         "cache_disabled_rows=${cache?.disabledCacheRows ?: 0};cache_exceptions=${cache?.cachedExceptionCount ?: 0};$groups")
 }
 

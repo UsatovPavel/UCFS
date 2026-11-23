@@ -9,6 +9,7 @@ import org.ucfs.input.TerminalSetMatcher
 import org.ucfs.rsm.RsmState
 import org.ucfs.rsm.symbol.ITerminal
 import java.util.ArrayDeque
+import java.util.ConcurrentModificationException
 
 /** Compact GLL return delivery; the ordinary descriptor worklist executes successors. */
 internal class DeferredReturnGroups<V, L : ILabel>(
@@ -16,10 +17,61 @@ internal class DeferredReturnGroups<V, L : ILabel>(
     private val send: (GssNode<V>, RsmState, V) -> Unit,
 ) {
     private data class Key<V>(val caller: GssNode<V>, val destination: RsmState)
-    private class Node<V>(callee: GssNode<V>, oldEnds: ((GssNode<V>, (V) -> Unit) -> Unit)?) {
-        val ends = HashSet<V>().apply {
-            if (oldEnds == null) callee.popped.forEach { add(it.inputTo) }
-            else oldEnds(callee) { add(it) }
+    private class Node<V>(
+        private val initialOwner: GssNode<V>,
+        oldEnds: ((GssNode<V>, (V) -> Unit) -> Unit)?,
+        source: RecognitionCompletions<V>?,
+    ) {
+        private var replay = source?.replayView(initialOwner)
+        private var notified = replay?.size ?: 0
+        private var owned = if (replay == null) HashSet<V>().apply {
+            if (oldEnds == null) initialOwner.popped.forEach { add(it.inputTo) }
+            else oldEnds(initialOwner) { add(it) }
+        } else null
+        private var version = 0L
+        val isShared: Boolean get() = replay != null
+        val size: Int get() = owned?.size ?: notified
+
+        fun forEachEnd(visit: (V) -> Unit) {
+            owned?.let { it.forEach(visit); return }
+            val view = checkNotNull(replay)
+            val count = notified
+            val expectedVersion = version
+            repeat(count) { index ->
+                if (version != expectedVersion) throw ConcurrentModificationException()
+                visit(view.at(index))
+                // A final reentrant visit has no next iterator probe. Do not
+                // clear a newly requeued all-ends task after that mutation.
+                if (version != expectedVersion) throw ConcurrentModificationException()
+            }
+        }
+
+        fun add(owner: GssNode<V>, end: V): Boolean {
+            val view = replay
+            if (view != null) {
+                if (owner === initialOwner) {
+                    if (view.size == notified + 1 && view.lastMatches(end)) {
+                        notified++
+                        version++
+                        return true
+                    }
+                    if (view.size == notified && view.lastMatches(end)) return false
+                }
+                // A duplicate notification is not a mutation and must not close
+                // a view which an active flush is still reading.
+                if (view.containsPrefix(notified, end)) return false
+                // A value alias or an out-of-order/direct event must not import
+                // other unnotified source records. Preserve exactly the old prefix.
+                val snapshot = HashSet<V>()
+                repeat(notified) { snapshot.add(view.at(it)) }
+                owned = snapshot
+                view.close()
+                replay = null
+                notified = 0
+            }
+            val added = owned!!.add(end)
+            if (added) version++
+            return added
         }
         val groups = HashMap<Key<V>, Group<V>>()
     }
@@ -31,13 +83,32 @@ internal class DeferredReturnGroups<V, L : ILabel>(
     private val nodes = HashMap<GssNode<V>, Node<V>>()
     private val queue = ArrayDeque<Group<V>>()
     internal var oldEnds: ((GssNode<V>, (V) -> Unit) -> Unit)? = null
+    private var sharedSource: (() -> RecognitionCompletions<V>?)? = null
+    private var sharedProvider: ((GssNode<V>, (V) -> Unit) -> Unit)? = null
+    private var sharedNodeCount = 0L
+    private var sharedEndCount = 0L
     private var groupCount = 0L
     private var terminalCount = 0L
     private var endCount = 0L
     val hasPending: Boolean get() = queue.isNotEmpty()
 
     internal fun retentionSummary(): String =
-        "return_nodes=${nodes.size};return_groups=$groupCount;return_terminals=$terminalCount;return_ends=$endCount;pending_groups=${queue.size}"
+        "return_nodes=${nodes.size};return_groups=$groupCount;return_terminals=$terminalCount;return_ends=$endCount;" +
+            "return_shared_nodes=$sharedNodeCount;return_borrowed_ends=$sharedEndCount;return_owned_end_entries=${endCount-sharedEndCount};" +
+            "pending_groups=${queue.size}"
+
+    /** Only the explicit recognition-history provider may use a replay view. */
+    internal fun shareHistories(source: () -> RecognitionCompletions<V>?) {
+        check(nodes.isEmpty()) { "shared histories must be configured before return nodes" }
+        val provider: (GssNode<V>, (V) -> Unit) -> Unit = { owner, visit ->
+            val history = source()
+            if (history == null) owner.popped.forEach { visit(it.inputTo) }
+            else history.forEach(owner, visit)
+        }
+        oldEnds = provider
+        sharedProvider = provider
+        sharedSource = source
+    }
 
     fun isEligible(state: RsmState): Boolean = !state.isFinal &&
         state.nonterminalEdgesStorage.isEmpty() && state.terminalEdgesStorage.size == 1 &&
@@ -54,7 +125,17 @@ internal class DeferredReturnGroups<V, L : ILabel>(
     fun add(callee: GssNode<V>, caller: GssNode<V>, returnState: RsmState) {
         require(isEligible(returnState))
         val edge = returnState.terminalEdgesStorage.single()
-        val node = nodes.getOrPut(callee) { Node(callee, oldEnds).also { endCount += it.ends.size } }
+        val node = nodes.getOrPut(callee) {
+            val shared = sharedSource != null && oldEnds === sharedProvider
+            val source = if (shared) sharedSource!!.invoke() else null
+            // The chosen null source means the legacy popped list. Do not
+            // evaluate a stateful provider again through the wrapper.
+            val initialEnds = if (shared) null else oldEnds
+            Node(callee, initialEnds, source).also {
+                endCount += it.size
+                if (it.isShared) { sharedNodeCount++; sharedEndCount += it.size }
+            }
+        }
         val key = Key(caller, edge.destinationState)
         val group = node.groups.getOrPut(key) { Group(node, key, matcher()).also { groupCount++ } }
         if (group.matcher.add(edge.symbol as ITerminal)) {
@@ -67,8 +148,16 @@ internal class DeferredReturnGroups<V, L : ILabel>(
     /** Called after the normal GSS has stored the completion and delivered ordinary edges. */
     fun popped(callee: GssNode<V>, end: V) {
         val node = nodes[callee] ?: return
-        if (!node.ends.add(end)) return
+        val wasShared = node.isShared
+        val oldSize = node.size
+        val added = node.add(callee, end)
+        if (wasShared && !node.isShared) {
+            sharedNodeCount--
+            sharedEndCount -= oldSize
+        }
+        if (!added) return
         endCount++
+        if (node.isShared) sharedEndCount++
         for (group in node.groups.values) {
             if (!group.allEnds) group.pendingEnds.add(end)
             schedule(group)
@@ -78,9 +167,9 @@ internal class DeferredReturnGroups<V, L : ILabel>(
     fun flushOne(): Boolean {
         val group = queue.pollFirst() ?: return false
         group.queued = false
-        val ends = if (group.allEnds) group.node.ends else group.pendingEnds
         val targets = HashSet<V>()
-        for (end in ends) targets.addAll(group.matcher.targets(end))
+        if (group.allEnds) group.node.forEachEnd { end -> targets.addAll(group.matcher.targets(end)) }
+        else for (end in group.pendingEnds) targets.addAll(group.matcher.targets(end))
         group.allEnds = false
         group.pendingEnds.clear()
         // Union across the entire flush: DescriptorsStorage does not deduplicate pending entries.
