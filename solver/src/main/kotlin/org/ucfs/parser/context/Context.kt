@@ -4,6 +4,8 @@ import org.ucfs.descriptors.DescriptorsStorage
 import org.ucfs.gss.GraphStructuredStack
 import org.ucfs.input.IInputGraph
 import org.ucfs.input.ILabel
+import org.ucfs.input.Edge
+import org.ucfs.rsm.symbol.ITerminal
 import org.ucfs.rsm.RsmState
 import org.ucfs.sppf.SppfStorage
 import org.ucfs.sppf.node.RangeSppfNode
@@ -32,6 +34,10 @@ class Context<InputNodeType, LabelType : ILabel>(
     internal var returnLookahead = false
     internal var returnTerminalStep = false
     internal lateinit var recognitionEmpty: RangeSppfNode<InputNodeType>
+    // Built lazily from the actual ordinary adjacency of this static parse.
+    // Context-local lifetime avoids trusting an input's separately maintained index.
+    internal val ordinaryTerminalIndex = HashMap<InputNodeType,
+        Map<ITerminal, List<Edge<InputNodeType, LabelType>>>>()
 
     /**
      * Collection of descriptors

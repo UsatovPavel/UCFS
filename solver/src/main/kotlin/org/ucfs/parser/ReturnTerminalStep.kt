@@ -25,15 +25,22 @@ internal fun <V, L : ILabel> composeReturnTerminal(
     @Suppress("UNCHECKED_CAST")
     val indexed = input as? ITerminalIndexedInputGraph<V, L>
     val useIndex = indexed != null && indexed.preferIndexedLookup(position)
-    val edges = if (useIndex) indexed!!.getEdgesMatching(position, terminal) else input.getEdges(position)
+    val edges = if (useIndex) indexed!!.getEdgesMatching(position, terminal) else {
+        context.ordinaryTerminalIndex.getOrPut(position) {
+            val byTerminal = HashMap<ITerminal, MutableList<org.ucfs.input.Edge<V, L>>>()
+            for (edge in input.getEdges(position)) {
+                val label = edge.label.terminal ?: continue
+                byTerminal.getOrPut(label) { ArrayList() }.add(edge)
+            }
+            byTerminal
+        }[terminal].orEmpty()
+    }
     for (edge in edges) {
         if (useIndex) {
             require(edge.label.terminal == terminal) { "indexed graph returned an edge with the wrong terminal" }
         }
-        if (useIndex || edge.label.terminal == terminal) {
-            context.descriptors.add(Descriptor(edge.targetVertex, caller,
-                rsmEdge.destinationState, context.recognitionEmpty))
-        }
+        context.descriptors.add(Descriptor(edge.targetVertex, caller,
+            rsmEdge.destinationState, context.recognitionEmpty))
     }
     return true
 }
