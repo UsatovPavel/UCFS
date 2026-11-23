@@ -16,8 +16,11 @@ internal class DeferredReturnGroups<V, L : ILabel>(
     private val send: (GssNode<V>, RsmState, V) -> Unit,
 ) {
     private data class Key<V>(val caller: GssNode<V>, val destination: RsmState)
-    private class Node<V>(callee: GssNode<V>) {
-        val ends = HashSet<V>().apply { callee.popped.forEach { add(it.inputTo) } }
+    private class Node<V>(callee: GssNode<V>, oldEnds: ((GssNode<V>, (V) -> Unit) -> Unit)?) {
+        val ends = HashSet<V>().apply {
+            if (oldEnds == null) callee.popped.forEach { add(it.inputTo) }
+            else oldEnds(callee) { add(it) }
+        }
         val groups = HashMap<Key<V>, Group<V>>()
     }
     private class Group<V>(val node: Node<V>, val key: Key<V>, val matcher: TerminalSetMatcher<V>) {
@@ -27,7 +30,14 @@ internal class DeferredReturnGroups<V, L : ILabel>(
     }
     private val nodes = HashMap<GssNode<V>, Node<V>>()
     private val queue = ArrayDeque<Group<V>>()
+    internal var oldEnds: ((GssNode<V>, (V) -> Unit) -> Unit)? = null
+    private var groupCount = 0L
+    private var terminalCount = 0L
+    private var endCount = 0L
     val hasPending: Boolean get() = queue.isNotEmpty()
+
+    internal fun retentionSummary(): String =
+        "return_nodes=${nodes.size};return_groups=$groupCount;return_terminals=$terminalCount;return_ends=$endCount;pending_groups=${queue.size}"
 
     fun isEligible(state: RsmState): Boolean = !state.isFinal &&
         state.nonterminalEdgesStorage.isEmpty() && state.terminalEdgesStorage.size == 1 &&
@@ -44,10 +54,11 @@ internal class DeferredReturnGroups<V, L : ILabel>(
     fun add(callee: GssNode<V>, caller: GssNode<V>, returnState: RsmState) {
         require(isEligible(returnState))
         val edge = returnState.terminalEdgesStorage.single()
-        val node = nodes.getOrPut(callee) { Node(callee) }
+        val node = nodes.getOrPut(callee) { Node(callee, oldEnds).also { endCount += it.ends.size } }
         val key = Key(caller, edge.destinationState)
-        val group = node.groups.getOrPut(key) { Group(node, key, matcher()) }
+        val group = node.groups.getOrPut(key) { Group(node, key, matcher()).also { groupCount++ } }
         if (group.matcher.add(edge.symbol as ITerminal)) {
+            terminalCount++
             group.allEnds = true
             group.pendingEnds.clear()
             schedule(group)
@@ -57,6 +68,7 @@ internal class DeferredReturnGroups<V, L : ILabel>(
     fun popped(callee: GssNode<V>, end: V) {
         val node = nodes[callee] ?: return
         if (!node.ends.add(end)) return
+        endCount++
         for (group in node.groups.values) {
             if (!group.allEnds) group.pendingEnds.add(end)
             schedule(group)

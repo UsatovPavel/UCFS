@@ -37,7 +37,7 @@ class GraphStructuredStack<InputNode> {
             }.add(edge)) {
             // Its old pops were replayed once; all future pops visit the retained edge.
             // The caller still activates the child at its actual input position.
-            return GssResult(addedNode, ArrayList())
+            return GssResult(addedNode, ArrayList()).also { it.replayRequired = false }
         }
         val popped = addedNode.addEdge(edge)
         return GssResult(addedNode, popped)
@@ -59,6 +59,10 @@ class GraphStructuredStack<InputNode> {
 
 data class GssResult<InputNodeType>(
     val gssNode: GssNode<InputNodeType>, val popped: ArrayList<RangeSppfNode<InputNodeType>>
-)
+) {
+    // Keep the public constructor/components while distinguishing a new empty
+    // history from suppression of a previously registered canonical edge.
+    internal var replayRequired: Boolean = true
+}
 
 

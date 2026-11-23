@@ -38,22 +38,31 @@ interface IGll<InputNodeType, LabelType : ILabel> {
         val probeLimit = ctx.descriptorProbeLimit
         var processed = 0L
         var fingerprint = 0L
+        var flushes = 0L
+        val progress = ctx.reportProgress
 
         while (curDescriptor != null || ctx.deferredReturns?.hasPending == true) {
             if (curDescriptor == null) {
                 ctx.deferredReturns!!.flushOne()
+                if (progress) {
+                    flushes++
+                    if (flushes and 65535L == 0L) reportRetention(ctx, processed, flushes)
+                }
                 curDescriptor = ctx.descriptors.nextToHandle()
                 continue
             }
             handleDescriptor(curDescriptor)
-            if (probeLimit != null) {
+            if (probeLimit != null || progress) {
                 processed++
-                fingerprint = fingerprint * 31 + descriptorProbeHash(curDescriptor)
-                if (processed == probeLimit) {
-                    throw DescriptorProbeLimitReached(
-                        "descriptor-probe processed=$processed fingerprint=$fingerprint"
-                    )
+                if (probeLimit != null) {
+                    fingerprint = fingerprint * 31 + descriptorProbeHash(curDescriptor)
+                    if (processed == probeLimit) {
+                        throw DescriptorProbeLimitReached(
+                            "descriptor-probe processed=$processed fingerprint=$fingerprint"
+                        )
+                    }
                 }
+                if (progress && processed and 1048575L == 0L) reportRetention(ctx, processed, flushes)
             }
             curDescriptor = ctx.descriptors.nextToHandle()
         }
@@ -93,24 +102,31 @@ interface IGll<InputNodeType, LabelType : ILabel> {
             deferred.add(child, descriptor.gssNode, destinationRsmState)
             return
         }
-        val (newGssNode, positionToPops) = ctx.gss.addEdge(
+        val registration = ctx.gss.addEdge(
             descriptor.gssNode, destinationRsmState, descriptor.inputPosition, rsmStartState, descriptor.sppfNode
         )
+        val (newGssNode, positionToPops) = registration
 
         var newDescriptor = Descriptor(
             descriptor.inputPosition, newGssNode, rsmStartState, if (ctx.compactRecognition) ctx.recognitionEmpty else getEmptyRange()
         )
         ctx.descriptors.add(newDescriptor)
 
+        val completions = ctx.recognitionCompletions
+        if (completions != null) {
+            if (registration.replayRequired) completions.forEach(newGssNode) { end ->
+                resumeRecognitionReturn(ctx, descriptor.gssNode, destinationRsmState, end)
+            }
+            return
+        }
         for (rangeToPop in positionToPops) {
+            if (ctx.compactRecognition) {
+                resumeRecognitionReturn(ctx, descriptor.gssNode, destinationRsmState, rangeToPop.inputTo)
+                continue
+            }
             if (composeReturnTerminal(ctx, descriptor.gssNode,
                     destinationRsmState, rangeToPop.inputTo)) continue
             if (!canResume(ctx, destinationRsmState, rangeToPop.inputTo)) continue
-            if (ctx.compactRecognition) {
-                ctx.descriptors.add(Descriptor(rangeToPop.inputTo, descriptor.gssNode,
-                    destinationRsmState, ctx.recognitionEmpty))
-                continue
-            }
             val leftSubRange = descriptor.sppfNode
             val rightSubRange = ctx.sppfStorage.addNonterminalNode(
                 rangeToPop.inputRange!!,
@@ -159,6 +175,15 @@ interface IGll<InputNodeType, LabelType : ILabel> {
 }
 
 class DescriptorProbeLimitReached(message: String) : RuntimeException(message)
+
+/** Observational entry counts, not byte estimates or a retaining-path analysis. */
+private fun <V, L : ILabel> reportRetention(ctx: Context<V, L>, processed: Long, flushes: Long) {
+    val groups = ctx.deferredReturns?.retentionSummary() ?: "return_groups=0"
+    System.err.println("#UCFS-GLL-retention: processed=$processed;flushes=$flushes;" +
+        "handled_keys=${ctx.descriptors.handledEntryCount};pending_entries=${ctx.descriptors.pendingEntryCount};" +
+        "gss_nodes=${ctx.gss.nodes.size};completion_keys=${ctx.recognitionCompletions?.endpointCount ?: "legacy"};" +
+        "ranges=${ctx.sppfStorage.internedNodeCount};$groups")
+}
 
 /** Stable for the integer graph IDs and named RSM states used by typed CS exports. */
 private fun <InputNodeType> descriptorProbeHash(descriptor: Descriptor<InputNodeType>): Int {

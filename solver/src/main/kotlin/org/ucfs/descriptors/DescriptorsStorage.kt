@@ -16,6 +16,10 @@ open class DescriptorsStorage<VertexType>(compact: Boolean = false) {
 
     private val descriptorsToHandle = ArrayDeque<Descriptor<VertexType>>()
 
+    internal val handledEntryCount: Int
+        get() = compactHandledDescriptors?.size ?: handledDescriptors!!.size
+    internal val pendingEntryCount: Int get() = descriptorsToHandle.size
+
     private fun isEmpty() = descriptorsToHandle.isEmpty()
 
 

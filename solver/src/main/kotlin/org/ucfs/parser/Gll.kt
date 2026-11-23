@@ -18,8 +18,7 @@ import org.ucfs.sppf.node.*
  * @param LabelType - type of label on edges in input graph
  */
 class Gll<VertexType, LabelType : ILabel> private constructor(
-    override var ctx: Context<VertexType, LabelType>, private val engine: IIntersectionEngine,
-    private val freshContext: (() -> Context<VertexType, LabelType>)? = null
+    override var ctx: Context<VertexType, LabelType>, private val engine: IIntersectionEngine
 ) : IGll<VertexType, LabelType> {
 
     companion object {
@@ -79,6 +78,7 @@ class Gll<VertexType, LabelType : ILabel> private constructor(
             val step = java.lang.Boolean.getBoolean("ucfs.gll.return-terminal-step")
             val grouped = java.lang.Boolean.getBoolean("ucfs.gll.grouped-returns")
             val prefix = compact && java.lang.Boolean.getBoolean("ucfs.gll.prefix-scc")
+            val endpointPops = compact && java.lang.Boolean.getBoolean("ucfs.reach.endpoint-pops")
             val progress = java.lang.Boolean.getBoolean("ucfs.gll.progress")
             fun newContext(usePreparedMemo: Boolean): Context<VertexType, LabelType> {
                 val finalState = startState.outgoingEdges[0].destinationState
@@ -89,6 +89,7 @@ class Gll<VertexType, LabelType : ILabel> private constructor(
                     descriptorProbeLimit,
                 )
                 context.returnLookahead = lookahead
+                context.reportProgress = progress
                 if (compact) {
                     context.recognitionEmpty = getEmptyRange()
                     context.compactRecognition = true
@@ -98,30 +99,44 @@ class Gll<VertexType, LabelType : ILabel> private constructor(
                     context.deferredReturns = DeferredReturnGroups(inputGraph) { caller, destination, target ->
                         context.descriptors.add(Descriptor(target, caller, destination, context.recognitionEmpty))
                     }
+                    if (endpointPops) context.deferredReturns!!.oldEnds = { callee, visit ->
+                        val completions = context.recognitionCompletions
+                        if (completions == null) callee.popped.forEach { visit(it.inputTo) }
+                        else completions.forEach(callee, visit)
+                    }
                 }
-                if (prefix) {
+                if (prefix || endpointPops) {
                     context.prepareMemoization = {
                         if (context.gss.nodes.isEmpty()) {
-                            val memo = if (usePreparedMemo && batchPrepared) preparedMemo
-                                else PrefixSccMemo.prepareFromInput(startState, inputGraph, progress)
-                            if (memo != null) context.gss.canonicalStart = memo::representative
+                            if (endpointPops) {
+                                // A change in old-pop order is safe only for distinct controls.
+                                // Optional inspection must not turn an unreachable bad box
+                                // into a new parse error; the actual parse still sees errors.
+                                val safe = try { uniqueRsmCallEntries(startState) != null }
+                                    catch (_: RuntimeException) { false }
+                                if (safe) context.recognitionCompletions = RecognitionCompletions()
+                                if (progress) System.err.println("#UCFS-GLL-endpoint-pops: $safe")
+                            }
+                            if (prefix) {
+                                val memo = if (usePreparedMemo && batchPrepared) preparedMemo
+                                    else PrefixSccMemo.prepareFromInput(startState, inputGraph, progress)
+                                if (memo != null) context.gss.canonicalStart = memo::representative
+                            }
                         }
                     }
                 }
+                // The current public ctx owns its lifetime and factory modes.
+                // A caller may replace it with a context from another factory.
+                if (prefix || endpointPops) context.freshContext = { newContext(false) }
                 return context
             }
-            // Opt-in canonical summaries cannot survive edits between parse calls.
-            // Every repeat starts a fresh recognition context with the captured modes.
-            return Gll(newContext(true), IntersectionEngine,
-                if (prefix) { { newContext(false) } } else null)
+            return Gll(newContext(true), IntersectionEngine)
         }
     }
 
-    private var parsed = false
-
     override fun parse(): Set<RangeSppfNode<VertexType>> {
-        if (parsed) freshContext?.let { ctx = it() }
-        parsed = true
+        if (ctx.wasParsed) ctx.freshContext?.let { ctx = it() }
+        ctx.wasParsed = true
         return super<IGll>.parse()
     }
 
@@ -140,14 +155,13 @@ class Gll<VertexType, LabelType : ILabel> private constructor(
     private fun handlePoppedGssEdge(
         poppedGssEdge: GssEdge<VertexType>, descriptor: Descriptor<VertexType>, childSppf: RangeSppfNode<VertexType>
     ) {
+        if (ctx.compactRecognition) {
+            resumeRecognitionReturn(ctx, poppedGssEdge.gssNode, poppedGssEdge.state, descriptor.inputPosition)
+            return
+        }
         if (composeReturnTerminal(ctx, poppedGssEdge.gssNode,
                 poppedGssEdge.state, descriptor.inputPosition)) return
         if (!canResume(ctx, poppedGssEdge.state, descriptor.inputPosition)) return
-        if (ctx.compactRecognition) {
-            ctx.descriptors.add(Descriptor(descriptor.inputPosition, poppedGssEdge.gssNode,
-                poppedGssEdge.state, ctx.recognitionEmpty))
-            return
-        }
         val leftRange = poppedGssEdge.matchedRange
         val startRsmState = if (poppedGssEdge.matchedRange.type is EmptyType) poppedGssEdge.gssNode.rsm
         else poppedGssEdge.matchedRange.rsmTo
@@ -185,6 +199,27 @@ class Gll<VertexType, LabelType : ILabel> private constructor(
     }
 
     private fun handleTerminalRsmState(descriptor: Descriptor<VertexType>) {
+        val completions = ctx.recognitionCompletions
+        if (completions != null) {
+            if (completions.record(descriptor.gssNode, descriptor.inputPosition)) {
+                for (edge in descriptor.gssNode.outgoingEdges) {
+                    resumeRecognitionReturn(ctx, edge.gssNode, edge.state, descriptor.inputPosition)
+                }
+                ctx.deferredReturns?.popped(descriptor.gssNode, descriptor.inputPosition)
+            }
+            // Even an endpoint already accepted at another final slot may now
+            // be the designated wrapper result (notably a nullable wrapper).
+            if (descriptor.gssNode.inputPosition in ctx.input.getInputStartVertices() &&
+                descriptor.gssNode.rsm == ctx.fictiveStartState && descriptor.rsmState == ctx.fictiveFinalState) {
+                val root = ctx.sppfStorage.addNonterminalNode(
+                    InputRange(descriptor.gssNode.inputPosition, descriptor.inputPosition),
+                    RsmRange(descriptor.gssNode.rsm, descriptor.rsmState), descriptor.gssNode.rsm,
+                )
+                ctx.parseResults.add(root)
+                if (root.inputFrom != root.inputTo) ctx.sppfStorage.markRelevant(root)
+            }
+            return
+        }
         val matchedRange = if (ctx.compactRecognition) {
             // A recognizer prefix is determined by (GSS entry, slot, position).
             // Materialize only the completion needed by pop/result consumers.

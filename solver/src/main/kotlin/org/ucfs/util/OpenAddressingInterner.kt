@@ -23,6 +23,12 @@ internal class OpenAddressingInterner<T : Any>(initialCapacity: Int = 16) {
 
     fun contains(value: T): Boolean = slots[locate(value)] != null
 
+    /** Visit stored values without allocating an entry wrapper for each key. */
+    @Suppress("UNCHECKED_CAST")
+    fun forEach(visit: (T) -> Unit) {
+        for (stored in slots) if (stored != null) visit(stored as T)
+    }
+
     fun add(value: T): Boolean {
         var index = locate(value)
         if (slots[index] != null) return false

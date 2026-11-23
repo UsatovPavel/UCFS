@@ -8,6 +8,15 @@ import org.ucfs.parser.context.Context
 import org.ucfs.rsm.RsmState
 import org.ucfs.rsm.symbol.ITerminal
 
+/** The common compact continuation, for both fresh pops and historical replay. */
+internal fun <V, L : ILabel> resumeRecognitionReturn(
+    context: Context<V, L>, caller: GssNode<V>, state: RsmState, position: V,
+) {
+    if (composeReturnTerminal(context, caller, state, position)) return
+    if (!canResume(context, state, position)) return
+    context.descriptors.add(Descriptor(position, caller, state, context.recognitionEmpty))
+}
+
 /**
  * Compose delivery to a pure terminal return slot with its next GLL step.
  * Compact recognition has an empty prefix, so only the successor descriptors

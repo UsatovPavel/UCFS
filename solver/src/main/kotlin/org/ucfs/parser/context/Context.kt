@@ -7,6 +7,7 @@ import org.ucfs.input.ILabel
 import org.ucfs.input.Edge
 import org.ucfs.rsm.symbol.ITerminal
 import org.ucfs.parser.DeferredReturnGroups
+import org.ucfs.parser.RecognitionCompletions
 import org.ucfs.rsm.RsmState
 import org.ucfs.rsm.RsmEdge
 import org.ucfs.rsm.symbol.Symbol
@@ -33,9 +34,15 @@ class Context<InputNodeType, LabelType : ILabel>(
 
 ) {
 
+    // Factory reset follows public context replacement, including an already-used ctx.
+    internal var freshContext: (() -> Context<InputNodeType, LabelType>)? = null
+    internal var wasParsed = false
+
     // Selected by the GLL factory only for recognition, never full SPPF.
     internal var prepareMemoization: (() -> Unit)? = null
     internal var compactRecognition = false
+    internal var recognitionCompletions: RecognitionCompletions<InputNodeType>? = null
+    internal var reportProgress = false
     internal var returnLookahead = false
     internal var returnTerminalStep = false
     internal var deferredReturns: DeferredReturnGroups<InputNodeType, LabelType>? = null

@@ -10,7 +10,6 @@ import org.ucfs.rsm.RsmEdge
 import org.ucfs.rsm.RsmState
 import org.ucfs.rsm.symbol.ITerminal
 import org.ucfs.rsm.symbol.Nonterminal
-import java.util.Collections
 import java.util.IdentityHashMap
 
 /** Immutable recognition memo classes; no Context, GSS or query roots are retained. */
@@ -72,24 +71,9 @@ internal class PrefixSccMemo<V> private constructor(
         ): PrefixSccMemo<V>? {
             if (universe.isEmpty()) return null
             val began = System.nanoTime()
-            val visited = Collections.newSetFromMap(IdentityHashMap<RsmState, Boolean>())
-            val entries = Collections.newSetFromMap(IdentityHashMap<RsmState, Boolean>())
-            val structural = HashMap<RsmState, RsmState>()
-            val pending = ArrayDeque<RsmState>(); pending.add(root)
-            while (pending.isNotEmpty()) {
-                val state = pending.removeLast()
-                if (!visited.add(state)) continue
-                val same = structural.putIfAbsent(state, state)
-                if (same != null && same !== state) {
-                    if (progress) System.err.println("#UCFS-GLL-prefix-scc-fallback: equal-distinct-RSM-controls")
-                    return null
-                }
-                for (edge in state.terminalEdgesStorage) pending.add(edge.destinationState)
-                for (edge in state.nonterminalEdgesStorage) {
-                    pending.add(edge.destinationState)
-                    val entry = (edge.symbol as Nonterminal).startState
-                    entries.add(entry); pending.add(entry)
-                }
+            val entries = uniqueRsmCallEntries(root) ?: run {
+                if (progress) System.err.println("#UCFS-GLL-prefix-scc-fallback: equal-distinct-RSM-controls")
+                return null
             }
             val certificates = IdentityHashMap<RsmState, Set<ITerminal>>()
             for (entry in entries) {
