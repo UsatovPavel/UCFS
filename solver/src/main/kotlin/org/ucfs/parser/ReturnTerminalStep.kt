@@ -12,6 +12,9 @@ import org.ucfs.rsm.symbol.ITerminal
 internal fun <V, L : ILabel> resumeRecognitionReturn(
     context: Context<V, L>, caller: GssNode<V>, state: RsmState, position: V,
 ) {
+    // This exact empty-prefix key is already in handled storage. Avoid both
+    // descriptor allocation and the global lookup during old-end replay.
+    if (context.recognitionCompletions?.wasAcceptedAt(caller, state, position) == true) return
     if (composeReturnTerminal(context, caller, state, position)) return
     if (!canResume(context, state, position)) return
     context.descriptors.add(Descriptor(position, caller, state, context.recognitionEmpty))

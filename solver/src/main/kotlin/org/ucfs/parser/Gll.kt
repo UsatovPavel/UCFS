@@ -114,7 +114,15 @@ class Gll<VertexType, LabelType : ILabel> private constructor(
                                 // into a new parse error; the actual parse still sees errors.
                                 val safe = try { uniqueRsmCallEntries(startState) != null }
                                     catch (_: RuntimeException) { false }
-                                if (safe) context.recognitionCompletions = RecognitionCompletions()
+                                if (safe) {
+                                    val completions = RecognitionCompletions<VertexType>()
+                                    context.recognitionCompletions = completions
+                                    val empty = context.recognitionEmpty
+                                    context.descriptors.knownHandled = { descriptor ->
+                                        descriptor.sppfNode == empty && completions.wasAcceptedAt(
+                                            descriptor.gssNode, descriptor.rsmState, descriptor.inputPosition)
+                                    }
+                                }
                                 if (progress) System.err.println("#UCFS-GLL-endpoint-pops: $safe")
                             }
                             if (prefix) {
@@ -201,7 +209,12 @@ class Gll<VertexType, LabelType : ILabel> private constructor(
     private fun handleTerminalRsmState(descriptor: Descriptor<VertexType>) {
         val completions = ctx.recognitionCompletions
         if (completions != null) {
-            if (completions.record(descriptor.gssNode, descriptor.inputPosition)) {
+            // A public handler may receive a different prefix. Its endpoint is
+            // still valid, but cannot prove an empty-prefix key was handled.
+            val added = if (descriptor.sppfNode == ctx.recognitionEmpty) {
+                completions.recordAccepted(descriptor.gssNode, descriptor.inputPosition, descriptor.rsmState)
+            } else completions.record(descriptor.gssNode, descriptor.inputPosition)
+            if (added) {
                 for (edge in descriptor.gssNode.outgoingEdges) {
                     resumeRecognitionReturn(ctx, edge.gssNode, edge.state, descriptor.inputPosition)
                 }

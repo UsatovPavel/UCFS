@@ -16,6 +16,13 @@ open class DescriptorsStorage<VertexType>(compact: Boolean = false) {
 
     private val descriptorsToHandle = ArrayDeque<Descriptor<VertexType>>()
 
+    // Optional positive proof only. Unknown always consults the original table.
+    internal var knownHandled: ((Descriptor<VertexType>) -> Boolean)? = null
+
+    private fun alreadyHandled(descriptor: Descriptor<VertexType>): Boolean =
+        knownHandled?.invoke(descriptor) == true ||
+            (compactHandledDescriptors?.contains(descriptor) ?: handledDescriptors!!.contains(descriptor))
+
     internal val handledEntryCount: Int
         get() = compactHandledDescriptors?.size ?: handledDescriptors!!.size
     internal val pendingEntryCount: Int get() = descriptorsToHandle.size
@@ -29,8 +36,7 @@ open class DescriptorsStorage<VertexType>(compact: Boolean = false) {
     }
 
     fun add(descriptor: Descriptor<VertexType>) {
-        val alreadyHandled = compactHandledDescriptors?.contains(descriptor) ?: handledDescriptors!!.contains(descriptor)
-        if (!alreadyHandled) {
+        if (!alreadyHandled(descriptor)) {
             descriptorsToHandle.addLast(descriptor)
         }
     }
@@ -42,9 +48,7 @@ open class DescriptorsStorage<VertexType>(compact: Boolean = false) {
     fun nextToHandle(): Descriptor<VertexType>? {
         while (!isEmpty()) {
             val descriptor = descriptorsToHandle.removeLast()
-            val alreadyHandled = compactHandledDescriptors?.contains(descriptor)
-                ?: handledDescriptors!!.contains(descriptor)
-            if (!alreadyHandled) return descriptor
+            if (!alreadyHandled(descriptor)) return descriptor
         }
         return null
     }

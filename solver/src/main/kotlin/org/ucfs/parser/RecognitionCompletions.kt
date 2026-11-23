@@ -1,26 +1,125 @@
 package org.ucfs.parser
 
 import org.ucfs.gss.GssNode
+import org.ucfs.rsm.RsmState
 import org.ucfs.util.OpenAddressingInterner
 import java.util.IdentityHashMap
 
 /** Exact endpoint histories for recognition; no internal SPPF ranges are retained. */
-internal class RecognitionCompletions<V> {
+internal class RecognitionCompletions<V>(
+    private val maxCachedExceptions: Int = 1 shl 20,
+    private val maxRowExceptions: Int = 1 shl 16,
+) {
+    init { require(maxCachedExceptions >= 0 && maxRowExceptions >= 0) }
+
+    private class History {
+        val ends = OpenAddressingInterner<Any>(4)
+        var selected: RsmState? = null
+        var exceptions: HashSet<Any>? = null
+        var exceptionHighWater = 0
+        var disabled = false
+    }
     // A GSS node's old popped field was owned by that physical node, not by equals().
-    private val histories = IdentityHashMap<GssNode<V>, OpenAddressingInterner<Any>>()
+    private val histories = IdentityHashMap<GssNode<V>, History>()
     var endpointCount: Long = 0
         private set
+    var cachedExceptionCount: Long = 0
+        private set
+    var activeCacheRows: Long = 0
+        private set
+    var disabledCacheRows: Long = 0
+        private set
+    var cacheChecks: Long = 0
+        private set
+    var cacheControlChecks: Long = 0
+        private set
+    var cacheHits: Long = 0
+        private set
 
-    fun record(node: GssNode<V>, end: V): Boolean {
-        val ends = histories.getOrPut(node) { OpenAddressingInterner(4) }
-        if (!ends.add(end ?: nullEndpoint)) return false
-        endpointCount++
-        return true
+    fun record(node: GssNode<V>, end: V): Boolean = record(node, end, null)
+
+    /** Called after the original empty-prefix descriptor was inserted into handled storage. */
+    fun recordAccepted(node: GssNode<V>, end: V, control: RsmState): Boolean =
+        record(node, end, control)
+
+    private fun record(node: GssNode<V>, end: V, control: RsmState?): Boolean {
+        val history = histories.getOrPut(node) { History() }
+        val key: Any = end ?: nullEndpoint
+        if (!history.disabled && history.selected == null && control != null && control.isFinal &&
+            control.terminalEdgesStorage.isEmpty() && control.nonterminalEdgesStorage.isEmpty()) {
+            val oldSize = history.ends.size
+            if (oldSize > maxRowExceptions || cachedExceptionCount + oldSize > maxCachedExceptions) {
+                disable(history)
+            } else {
+                history.selected = control
+                activeCacheRows++
+                if (oldSize > 0) {
+                    history.exceptions = HashSet<Any>().also { exceptions ->
+                        history.ends.forEach { exceptions.add(it) }
+                    }
+                    history.exceptionHighWater = oldSize
+                    cachedExceptionCount += oldSize
+                }
+            }
+        }
+        val added = history.ends.add(key)
+        if (added) endpointCount++
+        if (history.selected != null) {
+            if (history.selected == control) {
+                val exceptions = history.exceptions
+                if (exceptions != null && exceptions.remove(key)) {
+                    cachedExceptionCount--
+                    if (exceptions.isEmpty()) {
+                        history.exceptions = null
+                        history.exceptionHighWater = 0
+                    } else if (exceptions.size < history.exceptionHighWater / 4) {
+                        // Bound retained bucket arrays as exceptions disappear.
+                        history.exceptions = HashSet(exceptions)
+                        history.exceptionHighWater = exceptions.size
+                    }
+                }
+            } else if (added) {
+                val size = history.exceptions?.size ?: 0
+                if (size + 1 > maxRowExceptions || cachedExceptionCount + 1 > maxCachedExceptions) {
+                    disable(history)
+                } else {
+                    val exceptions = history.exceptions ?: HashSet<Any>().also { history.exceptions = it }
+                    if (exceptions.add(key)) {
+                        cachedExceptionCount++
+                        history.exceptionHighWater = maxOf(history.exceptionHighWater, exceptions.size)
+                    }
+                }
+            }
+        }
+        return added
+    }
+
+    /** True proves an event at this control; false is unknown and requires ordinary membership. */
+    fun wasAcceptedAt(node: GssNode<V>, control: RsmState, end: V): Boolean {
+        cacheChecks++
+        val history = histories[node] ?: return false
+        if (history.selected != control) return false
+        cacheControlChecks++
+        val key: Any = end ?: nullEndpoint
+        val known = history.ends.contains(key) && history.exceptions?.contains(key) != true
+        if (known) cacheHits++
+        return known
+    }
+
+    private fun disable(history: History) {
+        if (history.disabled) return
+        history.disabled = true
+        disabledCacheRows++
+        if (history.selected != null) activeCacheRows--
+        history.selected = null
+        cachedExceptionCount -= history.exceptions?.size ?: 0
+        history.exceptions = null
+        history.exceptionHighWater = 0
     }
 
     @Suppress("UNCHECKED_CAST")
     fun forEach(node: GssNode<V>, visit: (V) -> Unit) {
-        val ends = histories[node] ?: return
+        val ends = histories[node]?.ends ?: return
         ends.forEach { value -> visit(if (value === nullEndpoint) null as V else value as V) }
     }
 

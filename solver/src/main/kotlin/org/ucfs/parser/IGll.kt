@@ -179,10 +179,14 @@ class DescriptorProbeLimitReached(message: String) : RuntimeException(message)
 /** Observational entry counts, not byte estimates or a retaining-path analysis. */
 private fun <V, L : ILabel> reportRetention(ctx: Context<V, L>, processed: Long, flushes: Long) {
     val groups = ctx.deferredReturns?.retentionSummary() ?: "return_groups=0"
+    val cache = ctx.recognitionCompletions
     System.err.println("#UCFS-GLL-retention: processed=$processed;flushes=$flushes;" +
         "handled_keys=${ctx.descriptors.handledEntryCount};pending_entries=${ctx.descriptors.pendingEntryCount};" +
         "gss_nodes=${ctx.gss.nodes.size};completion_keys=${ctx.recognitionCompletions?.endpointCount ?: "legacy"};" +
-        "ranges=${ctx.sppfStorage.internedNodeCount};$groups")
+        "ranges=${ctx.sppfStorage.internedNodeCount};" +
+        "cache_checks=${cache?.cacheChecks ?: 0};cache_control_checks=${cache?.cacheControlChecks ?: 0};" +
+        "cache_hits=${cache?.cacheHits ?: 0};cache_rows=${cache?.activeCacheRows ?: 0};" +
+        "cache_disabled_rows=${cache?.disabledCacheRows ?: 0};cache_exceptions=${cache?.cachedExceptionCount ?: 0};$groups")
 }
 
 /** Stable for the integer graph IDs and named RSM states used by typed CS exports. */
