@@ -8,6 +8,9 @@ import org.ucfs.input.Edge
 import org.ucfs.rsm.symbol.ITerminal
 import org.ucfs.parser.DeferredReturnGroups
 import org.ucfs.rsm.RsmState
+import org.ucfs.rsm.RsmEdge
+import org.ucfs.rsm.symbol.Symbol
+import java.util.IdentityHashMap
 import org.ucfs.sppf.SppfStorage
 import org.ucfs.sppf.node.RangeSppfNode
 
@@ -40,6 +43,10 @@ class Context<InputNodeType, LabelType : ILabel>(
     // Context-local lifetime avoids trusting an input's separately maintained index.
     internal val ordinaryTerminalIndex = HashMap<InputNodeType,
         Map<ITerminal, List<Edge<InputNodeType, LabelType>>>>()
+
+    // Same first-match choice as the ordinary engine's linear search.
+    // RSM edges are static during a parse; each context owns its lazy index.
+    internal val rsmTerminalIndex = IdentityHashMap<RsmState, Map<Symbol, RsmEdge>>()
 
     /**
      * Collection of descriptors

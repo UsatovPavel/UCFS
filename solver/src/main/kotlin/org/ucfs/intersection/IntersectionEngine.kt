@@ -4,6 +4,8 @@ import org.ucfs.descriptors.Descriptor
 import org.ucfs.input.ILabel
 import org.ucfs.input.ITerminalIndexedInputGraph
 import org.ucfs.parser.IGll
+import org.ucfs.rsm.RsmEdge
+import org.ucfs.rsm.symbol.Symbol
 import org.ucfs.rsm.symbol.ITerminal
 import org.ucfs.rsm.symbol.Nonterminal
 
@@ -32,11 +34,16 @@ object IntersectionEngine : IIntersectionEngine {
                 }
             }
         } else {
+            val transitions = gll.ctx.rsmTerminalIndex.getOrPut(descriptor.rsmState) {
+                HashMap<Symbol, RsmEdge>().apply {
+                    for (edge in descriptor.rsmState.terminalEdgesStorage) {
+                        putIfAbsent(edge.symbol, edge)
+                    }
+                }
+            }
             for (inputEdge in input.getEdges(descriptor.inputPosition)) {
                 val inputTerminal = inputEdge.label.terminal
-                val rsmEdge = descriptor.rsmState.terminalEdgesStorage.find {
-                    it.symbol == inputTerminal
-                }
+                val rsmEdge = if (inputTerminal == null) null else transitions[inputTerminal]
                 if (rsmEdge != null) {
                     gll.handleTerminalEdge(
                         descriptor, inputEdge, rsmEdge.destinationState, rsmEdge.symbol as ITerminal
