@@ -25,9 +25,11 @@ class CompactRecognitionTest {
         finally {if(old==null)System.clearProperty(key)else System.setProperty(key,old)}
     }
     private fun <T> withoutLookahead(body:()->T):T {
-        val key="ucfs.gll.return-lookahead";val old=System.getProperty(key)
-        try{System.setProperty(key,"false");return body()}
-        finally{if(old==null)System.clearProperty(key)else System.setProperty(key,old)}
+        // Keep the prefix-storage cost control independent of return optimizations.
+        val keys=listOf("ucfs.gll.return-lookahead","ucfs.gll.return-terminal-step")
+        val old=keys.associateWith{System.getProperty(it)}
+        try{keys.forEach{System.setProperty(it,"false")};return body()}
+        finally{old.forEach{(key,value)->if(value==null)System.clearProperty(key)else System.setProperty(key,value)}}
     }
     private fun nt(name:String,nullable:Boolean=false):Nonterminal = Nonterminal(name).also {
         it.startState=RsmState(it,isStart=true,isFinal=nullable)

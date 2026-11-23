@@ -11,6 +11,13 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class ReturnLookaheadTest {
+    /** Cost comparisons must change lookahead alone, even with global step enabled. */
+    private fun <T> withoutReturnTerminalStep(body: () -> T): T {
+        val key = "ucfs.gll.return-terminal-step"
+        val previous = System.getProperty(key)
+        try { System.setProperty(key, "false"); return body() }
+        finally { if (previous == null) System.clearProperty(key) else System.setProperty(key, previous) }
+    }
     private fun wrap(nt: Nonterminal): RsmState {
         val w = Nonterminal("start")
         w.startState = RsmState(w, isStart = true)
@@ -109,7 +116,7 @@ class ReturnLookaheadTest {
     }
 
     @Test
-    fun pastPopsDoNotMaterializeAnImpossibleReturnSlot() {
+    fun pastPopsDoNotMaterializeAnImpossibleReturnSlot() = withoutReturnTerminalStep {
         val a=Nonterminal("A");a.startState=RsmState(a,isStart=true,isFinal=true)
         a.startState.addEdge(Term("a"),RsmState(a,isFinal=true))
         val x=Nonterminal("X");x.startState=RsmState(x,isStart=true)
@@ -134,7 +141,7 @@ class ReturnLookaheadTest {
     }
 
     @Test
-    fun skipsMaterializingDeadNonterminalReturnsInBothStorageModes() {
+    fun skipsMaterializingDeadNonterminalReturnsInBothStorageModes() = withoutReturnTerminalStep {
         val input = InputGraph<Int, TerminalInputLabel>().apply {
             addStartVertex(0)
             addEdge(0, TerminalInputLabel(Term("a")), 1)

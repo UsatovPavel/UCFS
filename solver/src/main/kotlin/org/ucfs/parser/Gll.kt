@@ -72,6 +72,7 @@ class Gll<VertexType, LabelType : ILabel> private constructor(
             if (reachabilityOnly && java.lang.Boolean.getBoolean("ucfs.reach.compact")) {
                 context.recognitionEmpty = getEmptyRange()
                 context.compactRecognition = true
+                context.returnTerminalStep = java.lang.Boolean.getBoolean("ucfs.gll.return-terminal-step")
             }
             return Gll(context, IntersectionEngine)
         }
@@ -92,6 +93,8 @@ class Gll<VertexType, LabelType : ILabel> private constructor(
     private fun handlePoppedGssEdge(
         poppedGssEdge: GssEdge<VertexType>, descriptor: Descriptor<VertexType>, childSppf: RangeSppfNode<VertexType>
     ) {
+        if (composeReturnTerminal(ctx, poppedGssEdge.gssNode,
+                poppedGssEdge.state, descriptor.inputPosition)) return
         if (!canResume(ctx, poppedGssEdge.state, descriptor.inputPosition)) return
         if (ctx.compactRecognition) {
             ctx.descriptors.add(Descriptor(descriptor.inputPosition, poppedGssEdge.gssNode,
