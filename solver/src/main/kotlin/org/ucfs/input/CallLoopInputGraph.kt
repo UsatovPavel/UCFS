@@ -7,8 +7,22 @@ import java.util.IdentityHashMap
 /** Integer graph with ordinary edges and compact op/cp self-loop masks keyed by call site. */
 class CallLoopInputGraph : InputGraph<Int, TerminalInputLabel>(),
     ITerminalSetInputGraph<Int, TerminalInputLabel> {
-    // Every hidden edge in this final class is a self-loop, irrelevant to SCC order.
-    override fun finiteTopology(): FiniteInputTopology<Int> = ordinaryTopology()
+    override fun finiteTopology(): FiniteInputTopology<Int> {
+        val ordinary = ordinaryTopology()
+        val universe = LinkedHashSet(ordinary.vertices)
+        // Public raw adjacency may have been edited before parsing. At masked
+        // vertices, matching still reads the separately maintained index.
+        // Certify both stores; extra edges only merge SCCs conservatively.
+        for ((from, buckets) in ordinaryByTerminal) {
+            universe.add(from)
+            for (edges in buckets.values) for (edge in edges) universe.add(edge.targetVertex)
+        }
+        return FiniteInputTopology(universe) { from, visit ->
+            ordinary.forEachSuccessor(from, visit)
+            for (edges in ordinaryByTerminal[from].orEmpty().values) for (edge in edges) visit(edge.targetVertex)
+        }
+        // Other hidden edges in this final class are self-loops, irrelevant to SCC order.
+    }
     private data class CallSite(val open: Boolean, val site: Int)
 
     private val openMasks = HashMap<Int, BitSet>()

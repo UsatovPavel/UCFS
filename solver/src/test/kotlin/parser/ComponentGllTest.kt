@@ -163,7 +163,7 @@ class ComponentGllTest {
         val actual = HashSet<Pair<Int, Int>>()
         val summary = ComponentGll.forEachPair(language(), graph) { x, y -> assertTrue(actual.add(x to y)) }
         assertEquals(setOf(0 to 0, 0 to 1), actual)
-        assertEquals("streaming-fifo", summary.mode)
+        assertEquals("streaming-ordinary", summary.mode)
         assertEquals(0L, summary.retiredComponents)
         assertTrue(summary.remainingHandled > 0)
     }
@@ -236,6 +236,29 @@ class ComponentGllTest {
         assertTrue(graph.getInputStartVertices().isEmpty())
         assertEquals(0, summary.retainedRootRanges)
         assertEquals(0L, summary.remainingCompletionEndpoints)
+    }
+
+    @Test fun indexedOrdinaryEdgesRemainInTheCertifiedTopologyAfterRawAdjacencyWasCleared() = modes(true) {
+        for (declareTarget in listOf(false, true)) {
+        val graph = CallLoopInputGraph().apply {
+            addStartVertex(1)
+            if (declareTarget) addVertex(2)
+            addEdge(1, TerminalInputLabel(Term("close")), 2)
+            addCallLoops(1, true, java.util.BitSet().apply { set(99) })
+            getEdges(1).clear()
+        }
+        val a = Nonterminal("epoch-stale-A")
+        a.startState = RsmState(a, isStart = true)
+        a.startState.addEdge(Term("close"), RsmState(a, isFinal = true))
+        val root = Nonterminal("epoch-stale-root")
+        root.startState = RsmState(root, isStart = true)
+        root.startState.addEdge(a, RsmState(root, isFinal = true))
+        val ordinary = Gll.gll(root.startState, graph, true).parse().map { it.inputFrom to it.inputTo }.toSet()
+        assertEquals(setOf(1 to 2), ordinary)
+        val actual = HashSet<Pair<Int, Int>>()
+        ComponentGll.forEachPair(root.startState, graph) { a, b -> actual.add(a to b) }
+        assertEquals(setOf(1 to 2), actual)
+        }
     }
 
     @Test fun valueEqualDistinctRsmControlsUseLegacyBeforeAnyRetirement() {

@@ -7,7 +7,7 @@ import org.ucfs.rsm.RsmState
 /**
  * One-shot reachability on a static graph/RSM/source/target selection. GLL remains
  * the inference engine. The consumer owns persistence of selected raw pairs.
- * Certified topology enables retirement; unknown topology keeps FIFO histories.
+ * Certified topology enables retirement; unknown topology keeps ordinary worklist histories.
  * Full SPPF/provenance is deliberately available through the ordinary parse API.
  */
 object ComponentGll {
@@ -44,16 +44,18 @@ object ComponentGll {
         }
         val parser = Gll.gllForPairs(start, input, ::emit)
         parser.ctx.querySources = sources
+        val preparationStart = System.nanoTime()
         val order = PositionSccOrder.prepare(input, sources)
         if (java.lang.Boolean.getBoolean("ucfs.gll.progress")) {
             System.err.println("#UCFS-GLL-position-scc: components=${order?.componentCount};largest=${order?.largestComponent};" +
-                "mode=${if (order == null) "streaming-fifo" else "component-epochs"};shared-completion-logs=false")
+                "mode=${if (order == null) "streaming-ordinary" else "component-epochs"};shared-completion-logs=false;" +
+                "preparation_ms=${(System.nanoTime() - preparationStart) / 1_000_000}")
         }
         if (order != null) installPositionEpochs(parser.ctx, order)
         parser.parse()
         val stats = parser.ctx.epochStats
         return Summary(count, parser.ctx.sppfStorage.internedNodeCount,
-            if (order == null) "streaming-fifo" else "component-epochs",
+            if (order == null) "streaming-ordinary" else "component-epochs",
             retiredComponents = stats?.retired ?: 0,
             peakHandled = stats?.peakHandled ?: parser.ctx.descriptors.handledEntryCount,
             peakCompletionEndpoints = stats?.peakCompletions ?: (parser.ctx.recognitionCompletions?.endpointCount ?: 0),
