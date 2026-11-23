@@ -182,6 +182,7 @@ private fun <V, L : ILabel> reportRetention(ctx: Context<V, L>, processed: Long,
     val cache = ctx.recognitionCompletions
     System.err.println("#UCFS-GLL-retention: processed=$processed;flushes=$flushes;" +
         "handled_keys=${ctx.descriptors.handledEntryCount};pending_entries=${ctx.descriptors.pendingEntryCount};" +
+        "factored_handled_keys=${ctx.descriptors.factoredHandledEntryCount};factored_handled_rows=${ctx.descriptors.factoredHandledRowCount};" +
         "gss_nodes=${ctx.gss.nodes.size};completion_keys=${ctx.recognitionCompletions?.endpointCount ?: "legacy"};" +
         "ranges=${ctx.sppfStorage.internedNodeCount};" +
         "cache_checks=${cache?.cacheChecks ?: 0};cache_control_checks=${cache?.cacheControlChecks ?: 0};" +
