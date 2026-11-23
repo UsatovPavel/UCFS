@@ -27,6 +27,11 @@ interface IGll<InputNodeType, LabelType : ILabel> {
      */
     fun parse(): Set<RangeSppfNode<InputNodeType>> {
         ctx.parseResults = HashSet()
+        val prepare = ctx.prepareMemoization
+        if (prepare != null && ctx.input.getInputStartVertices().isNotEmpty()) {
+            ctx.prepareMemoization = null
+            prepare()
+        }
         initDescriptors(ctx.input)
 
         var curDescriptor = ctx.descriptors.nextToHandle()

@@ -47,6 +47,11 @@ object BatchedGll {
         require(batchSize > 0) { "batchSize must be positive" }
         val progress = java.lang.Boolean.getBoolean("ucfs.gll.progress")
         if (progress) System.err.println("#UCFS-GLL-source-count: ${sources.size}; batch-size: $batchSize")
+        val memo = if (sources.isNotEmpty() && reachabilityOnly &&
+            java.lang.Boolean.getBoolean("ucfs.reach.compact") &&
+            java.lang.Boolean.getBoolean("ucfs.gll.prefix-scc")) {
+            PrefixSccMemo.prepareFromInput(startState, input, progress)
+        } else null
         var batchIndex = 0
         val sourceIterator = sources.iterator()
         while (sourceIterator.hasNext()) {
@@ -56,7 +61,7 @@ object BatchedGll {
             }
             batchIndex++
             if (progress) System.err.println("#UCFS-GLL-batch-begin: $batchIndex; active-sources: ${batch.size}")
-            runBatch(startState, input, batch, reachabilityOnly, consume)
+            runBatch(startState, input, batch, reachabilityOnly, memo, consume)
             if (progress) System.err.println("#UCFS-GLL-batch-end: $batchIndex")
         }
     }
@@ -68,6 +73,7 @@ object BatchedGll {
         input: IInputGraph<V, L>,
         sources: MutableSet<V>,
         reachabilityOnly: Boolean,
+        memo: PrefixSccMemo<V>?,
         consume: (Set<RangeSppfNode<V>>) -> Unit,
     ) {
         @Suppress("UNCHECKED_CAST")
@@ -93,7 +99,7 @@ object BatchedGll {
                 override fun isStart(vertex: V): Boolean = vertex in sources
             }
         }
-        val roots = Gll.gll(startState, view, reachabilityOnly).parse()
+        val roots = Gll.gllForBatch(startState, view, reachabilityOnly, memo).parse()
         consume(roots)
     }
 }

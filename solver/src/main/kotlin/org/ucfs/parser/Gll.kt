@@ -18,7 +18,8 @@ import org.ucfs.sppf.node.*
  * @param LabelType - type of label on edges in input graph
  */
 class Gll<VertexType, LabelType : ILabel> private constructor(
-    override var ctx: Context<VertexType, LabelType>, private val engine: IIntersectionEngine
+    override var ctx: Context<VertexType, LabelType>, private val engine: IIntersectionEngine,
+    private val freshContext: (() -> Context<VertexType, LabelType>)? = null
 ) : IGll<VertexType, LabelType> {
 
     companion object {
@@ -54,34 +55,74 @@ class Gll<VertexType, LabelType : ILabel> private constructor(
             reachabilityOnly: Boolean,
             collectTerminalProvenance: Boolean,
             terminalSink: ((SppfTerminalEdge<VertexType>) -> Unit)?,
+        ): Gll<VertexType, LabelType> = createGll(startState, inputGraph, reachabilityOnly,
+            collectTerminalProvenance, terminalSink, null, false)
+
+        internal fun <V, L : ILabel> gllForBatch(
+            start: RsmState, input: IInputGraph<V, L>, reach: Boolean, memo: PrefixSccMemo<V>?,
+        ): Gll<V, L> = createGll(start, input, reach, false, null, memo, true)
+
+        private fun <VertexType, LabelType : ILabel> createGll(
+            startState: RsmState, inputGraph: IInputGraph<VertexType, LabelType>,
+            reachabilityOnly: Boolean, collectTerminalProvenance: Boolean,
+            terminalSink: ((SppfTerminalEdge<VertexType>) -> Unit)?,
+            preparedMemo: PrefixSccMemo<VertexType>?, batchPrepared: Boolean,
         ): Gll<VertexType, LabelType> {
-            val finalState = startState.outgoingEdges[0].destinationState
             val probeLimit = if (reachabilityOnly) System.getProperty("ucfs.reach.probe.nodes")?.toLongOrNull() else null
             val descriptorProbeLimit = if (reachabilityOnly) System.getProperty("ucfs.reach.probe.descriptors")?.toLongOrNull() else null
             require(descriptorProbeLimit == null || descriptorProbeLimit > 0) {
                 "ucfs.reach.probe.descriptors must be positive"
             }
             val internReachRanges = !reachabilityOnly || System.getProperty("ucfs.reach.intern") != "false"
-            val context = Context(
-                startState, finalState, inputGraph,
-                SppfStorage(reachabilityOnly, probeLimit, internReachRanges,
-                    collectTerminalProvenance, terminalSink), reachabilityOnly,
-                descriptorProbeLimit,
-            )
-            context.returnLookahead = java.lang.Boolean.getBoolean("ucfs.gll.return-lookahead")
-            if (reachabilityOnly && java.lang.Boolean.getBoolean("ucfs.reach.compact")) {
-                context.recognitionEmpty = getEmptyRange()
-                context.compactRecognition = true
-                context.returnTerminalStep = java.lang.Boolean.getBoolean("ucfs.gll.return-terminal-step")
-            }
-            if (context.compactRecognition && context.returnTerminalStep &&
-                java.lang.Boolean.getBoolean("ucfs.gll.grouped-returns")) {
-                context.deferredReturns = DeferredReturnGroups(inputGraph) { caller, destination, target ->
-                    context.descriptors.add(Descriptor(target, caller, destination, context.recognitionEmpty))
+            val lookahead = java.lang.Boolean.getBoolean("ucfs.gll.return-lookahead")
+            val compact = reachabilityOnly && java.lang.Boolean.getBoolean("ucfs.reach.compact")
+            val step = java.lang.Boolean.getBoolean("ucfs.gll.return-terminal-step")
+            val grouped = java.lang.Boolean.getBoolean("ucfs.gll.grouped-returns")
+            val prefix = compact && java.lang.Boolean.getBoolean("ucfs.gll.prefix-scc")
+            val progress = java.lang.Boolean.getBoolean("ucfs.gll.progress")
+            fun newContext(usePreparedMemo: Boolean): Context<VertexType, LabelType> {
+                val finalState = startState.outgoingEdges[0].destinationState
+                val context = Context(
+                    startState, finalState, inputGraph,
+                    SppfStorage(reachabilityOnly, probeLimit, internReachRanges,
+                        collectTerminalProvenance, terminalSink), reachabilityOnly,
+                    descriptorProbeLimit,
+                )
+                context.returnLookahead = lookahead
+                if (compact) {
+                    context.recognitionEmpty = getEmptyRange()
+                    context.compactRecognition = true
+                    context.returnTerminalStep = step
                 }
+                if (compact && step && grouped) {
+                    context.deferredReturns = DeferredReturnGroups(inputGraph) { caller, destination, target ->
+                        context.descriptors.add(Descriptor(target, caller, destination, context.recognitionEmpty))
+                    }
+                }
+                if (prefix) {
+                    context.prepareMemoization = {
+                        if (context.gss.nodes.isEmpty()) {
+                            val memo = if (usePreparedMemo && batchPrepared) preparedMemo
+                                else PrefixSccMemo.prepareFromInput(startState, inputGraph, progress)
+                            if (memo != null) context.gss.canonicalStart = memo::representative
+                        }
+                    }
+                }
+                return context
             }
-            return Gll(context, IntersectionEngine)
+            // Opt-in canonical summaries cannot survive edits between parse calls.
+            // Every repeat starts a fresh recognition context with the captured modes.
+            return Gll(newContext(true), IntersectionEngine,
+                if (prefix) { { newContext(false) } } else null)
         }
+    }
+
+    private var parsed = false
+
+    override fun parse(): Set<RangeSppfNode<VertexType>> {
+        if (parsed) freshContext?.let { ctx = it() }
+        parsed = true
+        return super<IGll>.parse()
     }
 
     private fun getEpsilonRange(descriptor: Descriptor<VertexType>): RangeSppfNode<VertexType> {
