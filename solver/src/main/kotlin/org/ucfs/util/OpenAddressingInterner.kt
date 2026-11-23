@@ -44,8 +44,13 @@ internal class OpenAddressingInterner<T : Any>(initialCapacity: Int = 16) {
     private fun locate(value: T): Int {
         val table = slots
         val mask = table.size - 1
-        val hash = value.hashCode()
-        var index = (hash xor (hash ushr 16)) and mask
+        // Spread correlated structured hashes before selecting power-of-two slots.
+        // Equal hashes stay equal; equality still resolves actual collisions.
+        var hash = value.hashCode()
+        hash = (hash xor (hash ushr 16)) * 0x85ebca6b.toInt()
+        hash = (hash xor (hash ushr 13)) * 0xc2b2ae35.toInt()
+        hash = hash xor (hash ushr 16)
+        var index = hash and mask
         while (true) {
             val stored = table[index]
             if (stored == null || stored == value) return index
