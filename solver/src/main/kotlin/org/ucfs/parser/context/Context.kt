@@ -43,6 +43,7 @@ class Context<InputNodeType, LabelType : ILabel>(
     internal var compactRecognition = false
     internal var recognitionCompletions: RecognitionCompletions<InputNodeType>? = null
     internal var reportProgress = false
+    internal var rootPairSink: ((InputNodeType, InputNodeType) -> Unit)? = null
     internal var returnLookahead = false
     internal var returnTerminalStep = false
     internal var deferredReturns: DeferredReturnGroups<InputNodeType, LabelType>? = null

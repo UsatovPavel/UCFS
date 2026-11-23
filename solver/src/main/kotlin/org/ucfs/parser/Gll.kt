@@ -61,11 +61,16 @@ class Gll<VertexType, LabelType : ILabel> private constructor(
             start: RsmState, input: IInputGraph<V, L>, reach: Boolean, memo: PrefixSccMemo<V>?,
         ): Gll<V, L> = createGll(start, input, reach, false, null, memo, true)
 
+        internal fun <V, L : ILabel> gllForPairs(
+            start: RsmState, input: IInputGraph<V, L>, sink: (V, V) -> Unit,
+        ): Gll<V, L> = createGll(start, input, true, false, null, null, false, sink)
+
         private fun <VertexType, LabelType : ILabel> createGll(
             startState: RsmState, inputGraph: IInputGraph<VertexType, LabelType>,
             reachabilityOnly: Boolean, collectTerminalProvenance: Boolean,
             terminalSink: ((SppfTerminalEdge<VertexType>) -> Unit)?,
             preparedMemo: PrefixSccMemo<VertexType>?, batchPrepared: Boolean,
+            pairSink: ((VertexType, VertexType) -> Unit)? = null,
         ): Gll<VertexType, LabelType> {
             val probeLimit = if (reachabilityOnly) System.getProperty("ucfs.reach.probe.nodes")?.toLongOrNull() else null
             val descriptorProbeLimit = if (reachabilityOnly) System.getProperty("ucfs.reach.probe.descriptors")?.toLongOrNull() else null
@@ -74,12 +79,12 @@ class Gll<VertexType, LabelType : ILabel> private constructor(
             }
             val internReachRanges = !reachabilityOnly || System.getProperty("ucfs.reach.intern") != "false"
             val lookahead = java.lang.Boolean.getBoolean("ucfs.gll.return-lookahead")
-            val compact = reachabilityOnly && java.lang.Boolean.getBoolean("ucfs.reach.compact")
+            val compact = reachabilityOnly && (pairSink != null || java.lang.Boolean.getBoolean("ucfs.reach.compact"))
             val step = java.lang.Boolean.getBoolean("ucfs.gll.return-terminal-step")
             val grouped = java.lang.Boolean.getBoolean("ucfs.gll.grouped-returns")
             val prefix = compact && java.lang.Boolean.getBoolean("ucfs.gll.prefix-scc")
-            val endpointPops = compact && java.lang.Boolean.getBoolean("ucfs.reach.endpoint-pops")
-            val shareCompletions = java.lang.Boolean.getBoolean("ucfs.gll.share-completion-ends")
+            val endpointPops = compact && (pairSink != null || java.lang.Boolean.getBoolean("ucfs.reach.endpoint-pops"))
+            val shareCompletions = pairSink == null && java.lang.Boolean.getBoolean("ucfs.gll.share-completion-ends")
             val acceptedColumns = java.lang.Boolean.getBoolean("ucfs.gll.accepted-columns")
             val progress = java.lang.Boolean.getBoolean("ucfs.gll.progress")
             fun newContext(usePreparedMemo: Boolean): Context<VertexType, LabelType> {
@@ -91,6 +96,7 @@ class Gll<VertexType, LabelType : ILabel> private constructor(
                     descriptorProbeLimit,
                 )
                 context.returnLookahead = lookahead
+                context.rootPairSink = pairSink
                 context.reportProgress = progress
                 if (compact) {
                     context.recognitionEmpty = getEmptyRange()
@@ -229,6 +235,11 @@ class Gll<VertexType, LabelType : ILabel> private constructor(
             // be the designated wrapper result (notably a nullable wrapper).
             if (descriptor.gssNode.inputPosition in ctx.input.getInputStartVertices() &&
                 descriptor.gssNode.rsm == ctx.fictiveStartState && descriptor.rsmState == ctx.fictiveFinalState) {
+                val sink = ctx.rootPairSink
+                if (sink != null) {
+                    sink(descriptor.gssNode.inputPosition, descriptor.inputPosition)
+                    return
+                }
                 val root = ctx.sppfStorage.addNonterminalNode(
                     InputRange(descriptor.gssNode.inputPosition, descriptor.inputPosition),
                     RsmRange(descriptor.gssNode.rsm, descriptor.rsmState), descriptor.gssNode.rsm,
