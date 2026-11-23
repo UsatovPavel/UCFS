@@ -28,7 +28,7 @@ interface IGll<InputNodeType, LabelType : ILabel> {
     fun parse(): Set<RangeSppfNode<InputNodeType>> {
         ctx.parseResults = HashSet()
         val prepare = ctx.prepareMemoization
-        if (prepare != null && ctx.input.getInputStartVertices().isNotEmpty()) {
+        if (prepare != null && (ctx.querySources ?: ctx.input.getInputStartVertices()).isNotEmpty()) {
             ctx.prepareMemoization = null
             prepare()
         }
@@ -41,8 +41,13 @@ interface IGll<InputNodeType, LabelType : ILabel> {
         var flushes = 0L
         val progress = ctx.reportProgress
 
-        while (curDescriptor != null || ctx.deferredReturns?.hasPending == true) {
+        while (curDescriptor != null || ctx.deferredReturns?.hasPending == true || ctx.descriptors.hasActiveComponent) {
             if (curDescriptor == null) {
+                if (ctx.deferredReturns?.hasPending != true) {
+                    checkNotNull(ctx.finishPositionEpoch).invoke()
+                    curDescriptor = ctx.descriptors.nextToHandle()
+                    continue
+                }
                 ctx.deferredReturns!!.flushOne()
                 if (progress) {
                     flushes++
@@ -52,6 +57,7 @@ interface IGll<InputNodeType, LabelType : ILabel> {
                 continue
             }
             handleDescriptor(curDescriptor)
+            ctx.epochStats?.observe(ctx)
             if (probeLimit != null || progress) {
                 processed++
                 if (probeLimit != null) {
@@ -81,7 +87,7 @@ interface IGll<InputNodeType, LabelType : ILabel> {
      * @param input - input graph
      */
     fun initDescriptors(input: IInputGraph<InputNodeType, LabelType>) {
-        for (startVertex in input.getInputStartVertices()) {
+        for (startVertex in ctx.querySources ?: input.getInputStartVertices()) {
 
             val gssNode = ctx.gss.getOrCreateNode(startVertex, ctx.fictiveStartState)
             val startDescriptor = Descriptor(
@@ -180,6 +186,10 @@ class DescriptorProbeLimitReached(message: String) : RuntimeException(message)
 private fun <V, L : ILabel> reportRetention(ctx: Context<V, L>, processed: Long, flushes: Long) {
     val groups = ctx.deferredReturns?.retentionSummary() ?: "return_groups=0"
     val cache = ctx.recognitionCompletions
+    val epoch = ctx.epochStats
+    val epochInfo = if (epoch == null) "" else
+        ";retired_components=${epoch.retired};peak_live_handled=${epoch.peakHandled};" +
+            "peak_live_completions=${epoch.peakCompletions};history_counters=current_epoch"
     System.err.println("#UCFS-GLL-retention: processed=$processed;flushes=$flushes;" +
         "handled_keys=${ctx.descriptors.handledEntryCount};pending_entries=${ctx.descriptors.pendingEntryCount};" +
         "factored_handled_keys=${ctx.descriptors.factoredHandledEntryCount};factored_handled_rows=${ctx.descriptors.factoredHandledRowCount};" +
@@ -190,7 +200,7 @@ private fun <V, L : ILabel> reportRetention(ctx: Context<V, L>, processed: Long,
         "accepted_column_lookups=${cache?.acceptedColumnLookups ?: 0};" +
         "accepted_column_hits=${cache?.acceptedColumnHits ?: 0};accepted_column_replacements=${cache?.acceptedColumnReplacements ?: 0};" +
         "history_replay_log_entries=${cache?.replayLogEntries ?: 0};" +
-        "cache_disabled_rows=${cache?.disabledCacheRows ?: 0};cache_exceptions=${cache?.cachedExceptionCount ?: 0};$groups")
+        "cache_disabled_rows=${cache?.disabledCacheRows ?: 0};cache_exceptions=${cache?.cachedExceptionCount ?: 0};$groups$epochInfo")
 }
 
 /** Stable for the integer graph IDs and named RSM states used by typed CS exports. */

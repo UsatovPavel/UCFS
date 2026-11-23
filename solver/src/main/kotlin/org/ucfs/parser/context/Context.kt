@@ -8,6 +8,7 @@ import org.ucfs.input.Edge
 import org.ucfs.rsm.symbol.ITerminal
 import org.ucfs.parser.DeferredReturnGroups
 import org.ucfs.parser.RecognitionCompletions
+import org.ucfs.parser.PositionEpochStats
 import org.ucfs.rsm.RsmState
 import org.ucfs.rsm.RsmEdge
 import org.ucfs.rsm.symbol.Symbol
@@ -44,6 +45,9 @@ class Context<InputNodeType, LabelType : ILabel>(
     internal var recognitionCompletions: RecognitionCompletions<InputNodeType>? = null
     internal var reportProgress = false
     internal var rootPairSink: ((InputNodeType, InputNodeType) -> Unit)? = null
+    internal var querySources: Set<InputNodeType>? = null
+    internal var finishPositionEpoch: (() -> Unit)? = null
+    internal var epochStats: PositionEpochStats? = null
     internal var returnLookahead = false
     internal var returnTerminalStep = false
     internal var deferredReturns: DeferredReturnGroups<InputNodeType, LabelType>? = null

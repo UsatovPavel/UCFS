@@ -14,10 +14,12 @@ internal class PositionSccOrder<V> private constructor(
     fun componentOf(vertex: V): Int = components[indices.getValue(vertex)]
 
     companion object {
-        fun <V, L : ILabel> prepare(input: IInputGraph<V, L>): PositionSccOrder<V>? {
+        fun <V, L : ILabel> prepare(
+            input: IInputGraph<V, L>, sources: Set<V> = input.getInputStartVertices(),
+        ): PositionSccOrder<V>? {
             @Suppress("UNCHECKED_CAST")
             val topology = (input as? IFiniteTopologyInputGraph<V>)?.finiteTopology() ?: return null
-            val vertices = LinkedHashSet(topology.vertices).apply { addAll(input.getInputStartVertices()) }.toList()
+            val vertices = LinkedHashSet(topology.vertices).apply { addAll(sources) }.toList()
             val n = vertices.size
             val indices = HashMap<V, Int>(n)
             vertices.forEachIndexed { i, v -> indices[v] = i }

@@ -10,6 +10,8 @@ import org.ucfs.rsm.RsmState
 import org.ucfs.rsm.symbol.ITerminal
 import java.util.ArrayDeque
 import java.util.ConcurrentModificationException
+import java.util.Collections
+import java.util.IdentityHashMap
 
 /** Compact GLL return delivery; the ordinary descriptor worklist executes successors. */
 internal class DeferredReturnGroups<V, L : ILabel>(
@@ -74,6 +76,12 @@ internal class DeferredReturnGroups<V, L : ILabel>(
             return added
         }
         val groups = HashMap<Key<V>, Group<V>>()
+
+        fun retireEnds() {
+            check(replay == null) { "borrowed completion logs cannot be retired" }
+            owned = HashSet()
+            version++
+        }
     }
     private class Group<V>(val node: Node<V>, val key: Key<V>, val matcher: TerminalSetMatcher<V>) {
         var allEnds = false
@@ -90,7 +98,28 @@ internal class DeferredReturnGroups<V, L : ILabel>(
     private var groupCount = 0L
     private var terminalCount = 0L
     private var endCount = 0L
+    private var epochTouched: MutableSet<Node<V>>? = null
+    private fun touch(node: Node<V>) {
+        epochTouched?.add(node)
+    }
     val hasPending: Boolean get() = queue.isNotEmpty()
+    internal val retainedEndCount: Long get() = endCount
+
+    internal fun enableEpochRetirement() {
+        check(nodes.isEmpty() && sharedSource == null)
+        epochTouched = Collections.newSetFromMap(IdentityHashMap())
+    }
+
+    /** Keep persistent caller/matcher registrations; only fully delivered ends expire. */
+    internal fun retireCompletedEnds() {
+        check(queue.isEmpty() && sharedSource == null)
+        val touched = checkNotNull(epochTouched)
+        for (node in touched) {
+            endCount -= node.size
+            node.retireEnds()
+        }
+        touched.clear()
+    }
 
     internal fun retentionSummary(): String =
         "return_nodes=${nodes.size};return_groups=$groupCount;return_terminals=$terminalCount;return_ends=$endCount;" +
@@ -133,6 +162,7 @@ internal class DeferredReturnGroups<V, L : ILabel>(
             val initialEnds = if (shared) null else oldEnds
             Node(callee, initialEnds, source).also {
                 endCount += it.size
+                if (it.size > 0) touch(it)
                 if (it.isShared) { sharedNodeCount++; sharedEndCount += it.size }
             }
         }
@@ -156,6 +186,7 @@ internal class DeferredReturnGroups<V, L : ILabel>(
             sharedEndCount -= oldSize
         }
         if (!added) return
+        touch(node)
         endCount++
         if (node.isShared) sharedEndCount++
         for (group in node.groups.values) {

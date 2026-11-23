@@ -200,7 +200,7 @@ class Gll<VertexType, LabelType : ILabel> private constructor(
     }
 
     private fun isParseResult(matchedRange: RangeSppfNode<VertexType>): Boolean {
-        return matchedRange.inputFrom in ctx.input.getInputStartVertices()
+        return matchedRange.inputFrom in (ctx.querySources ?: ctx.input.getInputStartVertices())
                 && matchedRange.rsmFrom == ctx.fictiveStartState
                 && matchedRange.rsmTo == ctx.fictiveFinalState
     }
@@ -233,7 +233,7 @@ class Gll<VertexType, LabelType : ILabel> private constructor(
             }
             // Even an endpoint already accepted at another final slot may now
             // be the designated wrapper result (notably a nullable wrapper).
-            if (descriptor.gssNode.inputPosition in ctx.input.getInputStartVertices() &&
+            if (descriptor.gssNode.inputPosition in (ctx.querySources ?: ctx.input.getInputStartVertices()) &&
                 descriptor.gssNode.rsm == ctx.fictiveStartState && descriptor.rsmState == ctx.fictiveFinalState) {
                 val sink = ctx.rootPairSink
                 if (sink != null) {
