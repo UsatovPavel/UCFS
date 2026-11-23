@@ -1,6 +1,23 @@
 package org.ucfs.input
 
-open class InputGraph<VertexType, LabelType : ILabel> : IInputGraph<VertexType, LabelType> {
+open class InputGraph<VertexType, LabelType : ILabel> : IInputGraph<VertexType, LabelType>,
+    IFiniteTopologyInputGraph<VertexType> {
+
+    // A subclass can introduce hidden non-self edges; it must explicitly certify them.
+    override fun finiteTopology(): FiniteInputTopology<VertexType>? =
+        if (javaClass == InputGraph::class.java) ordinaryTopology() else null
+
+    protected fun ordinaryTopology(): FiniteInputTopology<VertexType> {
+        val universe = LinkedHashSet(vertices)
+        universe.addAll(startVertices)
+        for ((from, outgoing) in edges) {
+            universe.add(from)
+            outgoing.forEach { universe.add(it.targetVertex) }
+        }
+        return FiniteInputTopology(universe) { from, visit ->
+            edges[from]?.forEach { visit(it.targetVertex) }
+        }
+    }
 
     var name = "G"
 
