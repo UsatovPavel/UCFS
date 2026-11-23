@@ -34,7 +34,12 @@ interface IGll<InputNodeType, LabelType : ILabel> {
         var processed = 0L
         var fingerprint = 0L
 
-        while (curDescriptor != null) {
+        while (curDescriptor != null || ctx.deferredReturns?.hasPending == true) {
+            if (curDescriptor == null) {
+                ctx.deferredReturns!!.flushOne()
+                curDescriptor = ctx.descriptors.nextToHandle()
+                continue
+            }
             handleDescriptor(curDescriptor)
             if (probeLimit != null) {
                 processed++
@@ -76,6 +81,13 @@ interface IGll<InputNodeType, LabelType : ILabel> {
         descriptor: Descriptor<InputNodeType>, destinationRsmState: RsmState, edgeNonterminal: Nonterminal
     ) {
         val rsmStartState = edgeNonterminal.startState
+        val deferred = ctx.deferredReturns
+        if (deferred != null && deferred.isEligible(destinationRsmState)) {
+            val child = ctx.gss.getOrCreateNode(descriptor.inputPosition, rsmStartState)
+            ctx.descriptors.add(Descriptor(descriptor.inputPosition, child, rsmStartState, ctx.recognitionEmpty))
+            deferred.add(child, descriptor.gssNode, destinationRsmState)
+            return
+        }
         val (newGssNode, positionToPops) = ctx.gss.addEdge(
             descriptor.gssNode, destinationRsmState, descriptor.inputPosition, rsmStartState, descriptor.sppfNode
         )

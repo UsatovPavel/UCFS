@@ -74,6 +74,12 @@ class Gll<VertexType, LabelType : ILabel> private constructor(
                 context.compactRecognition = true
                 context.returnTerminalStep = java.lang.Boolean.getBoolean("ucfs.gll.return-terminal-step")
             }
+            if (context.compactRecognition && context.returnTerminalStep &&
+                java.lang.Boolean.getBoolean("ucfs.gll.grouped-returns")) {
+                context.deferredReturns = DeferredReturnGroups(inputGraph) { caller, destination, target ->
+                    context.descriptors.add(Descriptor(target, caller, destination, context.recognitionEmpty))
+                }
+            }
             return Gll(context, IntersectionEngine)
         }
     }
@@ -164,6 +170,7 @@ class Gll<VertexType, LabelType : ILabel> private constructor(
         for (poppedEdge in ctx.gss.pop(descriptor, matchedRange)) {
             handlePoppedGssEdge(poppedEdge, descriptor, matchedRange)
         }
+        ctx.deferredReturns?.popped(descriptor.gssNode, descriptor.inputPosition)
         if (isParseResult(matchedRange)) {
             ctx.parseResults.add(matchedRange)
             // cfl-idr extracts terminals only from nontrivial result roots.

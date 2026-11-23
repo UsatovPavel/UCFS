@@ -6,6 +6,7 @@ import org.ucfs.input.IInputGraph
 import org.ucfs.input.ILabel
 import org.ucfs.input.Edge
 import org.ucfs.rsm.symbol.ITerminal
+import org.ucfs.parser.DeferredReturnGroups
 import org.ucfs.rsm.RsmState
 import org.ucfs.sppf.SppfStorage
 import org.ucfs.sppf.node.RangeSppfNode
@@ -33,6 +34,7 @@ class Context<InputNodeType, LabelType : ILabel>(
     internal var compactRecognition = false
     internal var returnLookahead = false
     internal var returnTerminalStep = false
+    internal var deferredReturns: DeferredReturnGroups<InputNodeType, LabelType>? = null
     internal lateinit var recognitionEmpty: RangeSppfNode<InputNodeType>
     // Built lazily from the actual ordinary adjacency of this static parse.
     // Context-local lifetime avoids trusting an input's separately maintained index.
