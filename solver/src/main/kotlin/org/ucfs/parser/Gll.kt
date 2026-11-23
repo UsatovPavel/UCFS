@@ -80,6 +80,7 @@ class Gll<VertexType, LabelType : ILabel> private constructor(
             val prefix = compact && java.lang.Boolean.getBoolean("ucfs.gll.prefix-scc")
             val endpointPops = compact && java.lang.Boolean.getBoolean("ucfs.reach.endpoint-pops")
             val shareCompletions = java.lang.Boolean.getBoolean("ucfs.gll.share-completion-ends")
+            val acceptedColumns = java.lang.Boolean.getBoolean("ucfs.gll.accepted-columns")
             val progress = java.lang.Boolean.getBoolean("ucfs.gll.progress")
             fun newContext(usePreparedMemo: Boolean): Context<VertexType, LabelType> {
                 val finalState = startState.outgoingEdges[0].destinationState
@@ -119,7 +120,7 @@ class Gll<VertexType, LabelType : ILabel> private constructor(
                                 val safe = try { uniqueRsmCallEntries(startState) != null }
                                     catch (_: RuntimeException) { false }
                                 if (safe) {
-                                    val completions = RecognitionCompletions<VertexType>()
+                                    val completions = RecognitionCompletions<VertexType>(enableColumns = acceptedColumns)
                                     context.recognitionCompletions = completions
                                     val empty = context.recognitionEmpty
                                     context.descriptors.knownHandled = { descriptor ->

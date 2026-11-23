@@ -9,10 +9,12 @@ import java.util.IdentityHashMap
 internal class RecognitionCompletions<V>(
     private val maxCachedExceptions: Int = 1 shl 20,
     private val maxRowExceptions: Int = 1 shl 16,
+    private val enableColumns: Boolean = java.lang.Boolean.getBoolean("ucfs.gll.accepted-columns"),
+    private val maxCacheableOwners: Int = Int.MAX_VALUE,
 ) {
-    init { require(maxCachedExceptions >= 0 && maxRowExceptions >= 0) }
+    init { require(maxCachedExceptions >= 0 && maxRowExceptions >= 0 && maxCacheableOwners >= 0) }
 
-    private class History {
+    private class History(val cacheOrdinal: Int) {
         val ends = OpenAddressingInterner<Any>(4)
         var selected: RsmState? = null
         var exceptions: HashSet<Any>? = null
@@ -23,6 +25,19 @@ internal class RecognitionCompletions<V>(
     }
     // A GSS node's old popped field was owned by that physical node, not by equals().
     private val histories = IdentityHashMap<GssNode<V>, History>()
+    private var nextCacheOrdinal = 1L
+    private var columns: AcceptedColumnCache? = null
+    var acceptedColumnLookups = 0L
+        private set
+    var acceptedColumnHits = 0L
+        private set
+    val acceptedColumnReplacements: Long get() = columns?.replacements ?: 0L
+
+    private fun newHistory(): History {
+        val ordinal = if (enableColumns && nextCacheOrdinal <= maxCacheableOwners.toLong())
+            nextCacheOrdinal++.toInt() else 0
+        return History(ordinal)
+    }
     var endpointCount: Long = 0
         private set
     var cachedExceptionCount: Long = 0
@@ -47,7 +62,7 @@ internal class RecognitionCompletions<V>(
         record(node, end, control)
 
     private fun record(node: GssNode<V>, end: V, control: RsmState?): Boolean {
-        val history = histories.getOrPut(node) { History() }
+        val history = histories.getOrPut(node) { newHistory() }
         val key: Any = end ?: nullEndpoint
         if (!history.disabled && history.selected == null && control != null && control.isFinal &&
             control.terminalEdgesStorage.isEmpty() && control.nonterminalEdgesStorage.isEmpty()) {
@@ -101,7 +116,7 @@ internal class RecognitionCompletions<V>(
 
     /** Stable append order for an explicit borrowed history; does not publish acceptance proofs. */
     fun replayView(node: GssNode<V>): CompletionReplayView<V> {
-        val history = histories.getOrPut(node) { History() }
+        val history = histories.getOrPut(node) { newHistory() }
         val values = history.replayLog ?: ArrayList<Any>(history.ends.size).also { log ->
             history.ends.forEach { log.add(it) }
             history.replayLog = log
@@ -126,8 +141,31 @@ internal class RecognitionCompletions<V>(
         if (history.selected != control) return false
         cacheControlChecks++
         val key: Any = end ?: nullEndpoint
+        val column = if (enableColumns && history.cacheOrdinal > 0) {
+            acceptedColumnLookups++
+            val cache = columns ?: AcceptedColumnCache().also { columns = it }
+            cache.column(key, checkNotNull(history.selected))
+        } else null
+        // Resolving an endpoint key may call user hash/equals which can disable
+        // this history and clear its exception metadata. Unknown then requires
+        // the handled authority, even if a column was successfully resolved.
+        if (enableColumns && history.selected != control) return false
+        val version = column?.version ?: 0L
+        if (column?.contains(history.cacheOrdinal, version) == true) {
+            acceptedColumnHits++
+            cacheHits++
+            return true
+        }
         val known = history.ends.contains(key) && history.exceptions?.contains(key) != true
-        if (known) cacheHits++
+        // The authoritative row itself also invokes user hash/equals. A cleared
+        // exception set after disable must never be mistaken for acceptance.
+        if (enableColumns && history.selected != control) return false
+        if (known) {
+            cacheHits++
+            // A user equality callback may have replaced the column while the
+            // row was probed. The nonwrapping version rejects that stale write.
+            column?.remember(history.cacheOrdinal, version)
+        }
         return known
     }
 

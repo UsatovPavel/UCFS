@@ -14,7 +14,9 @@ open class DescriptorsStorage<VertexType>(compact: Boolean = false) {
      */
     private val handledDescriptors = if (compact) null else HashSet<Descriptor<VertexType>>()
     private val compactHandledDescriptors = if (compact) OpenAddressingInterner<Descriptor<VertexType>>() else null
-    private val finalHandledKeys = if (compact && java.lang.Boolean.getBoolean("ucfs.reach.factor-final-keys"))
+    private val factorAllEmptyKeys = compact && java.lang.Boolean.getBoolean("ucfs.reach.factor-empty-keys")
+    private val finalHandledKeys = if (compact &&
+        (factorAllEmptyKeys || java.lang.Boolean.getBoolean("ucfs.reach.factor-final-keys")))
         FinalHandledKeys<VertexType>() else null
     private val emptyPrefix = finalHandledKeys?.let { getEmptyRange<VertexType>() }
 
@@ -25,7 +27,7 @@ open class DescriptorsStorage<VertexType>(compact: Boolean = false) {
 
     private fun alreadyHandled(descriptor: Descriptor<VertexType>): Boolean =
         knownHandled?.invoke(descriptor) == true ||
-            (finalHandledKeys != null && descriptor.rsmState.isFinal && descriptor.sppfNode == emptyPrefix &&
+            (finalHandledKeys != null && (factorAllEmptyKeys || descriptor.rsmState.isFinal) && descriptor.sppfNode == emptyPrefix &&
                 finalHandledKeys.contains(descriptor.gssNode, descriptor.rsmState, descriptor.inputPosition)) ||
             originalContains(descriptor)
 
@@ -44,10 +46,10 @@ open class DescriptorsStorage<VertexType>(compact: Boolean = false) {
     fun addToHandled(descriptor: Descriptor<VertexType>) {
         val rows = finalHandledKeys
         val state = descriptor.rsmState
-        if (rows != null && state.isFinal && descriptor.sppfNode == emptyPrefix) {
+        if (rows != null && (factorAllEmptyKeys || state.isFinal) && descriptor.sppfNode == emptyPrefix) {
             // Edge lists can change without changing a state's value key. Always
             // consult both authorities so a key cannot disappear or be counted twice.
-            if (state.terminalEdgesStorage.isEmpty() && state.nonterminalEdgesStorage.isEmpty()) {
+            if (factorAllEmptyKeys || (state.terminalEdgesStorage.isEmpty() && state.nonterminalEdgesStorage.isEmpty())) {
                 if (!originalContains(descriptor)) rows.add(descriptor.gssNode, state, descriptor.inputPosition)
                 return
             }
