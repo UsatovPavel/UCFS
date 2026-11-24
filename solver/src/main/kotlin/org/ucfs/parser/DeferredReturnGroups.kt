@@ -277,7 +277,7 @@ internal class DeferredReturnGroups<V, L : ILabel>(
             group.epoch = epoch
             if (group.terminalRevision == revision) group.allEnds = false
             return true
-        } catch (failure: RuntimeException) {
+        } catch (failure: Exception) {
             // Collection/send did not complete: retain the old acknowledgement.
             schedule(group)
             throw failure

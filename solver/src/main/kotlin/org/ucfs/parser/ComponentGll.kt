@@ -18,7 +18,6 @@ object ComponentGll {
         val remainingCompletionEndpoints: Long = 0,
         val remainingDeferredEndpoints: Long = 0,
         val deferredReturnsEnabled: Boolean = false,
-        val deferredReturnCursorsEnabled: Boolean = false,
     )
 
     fun <V, L : ILabel> forEachPair(
@@ -47,12 +46,13 @@ object ComponentGll {
         parser.ctx.querySources = sources
         val preparationStart = System.nanoTime()
         val order = PositionSccOrder.prepare(input, sources)
+        if (order != null) installPositionEpochs(parser.ctx, order)
         if (java.lang.Boolean.getBoolean("ucfs.gll.progress")) {
             System.err.println("#UCFS-GLL-position-scc: components=${order?.componentCount};largest=${order?.largestComponent};" +
                 "mode=${if (order == null) "streaming-ordinary" else "component-epochs"};shared-completion-logs=false;" +
+                "return_cursors_enabled=${parser.ctx.deferredReturns?.cursorsEnabled == true};" +
                 "preparation_ms=${(System.nanoTime() - preparationStart) / 1_000_000}")
         }
-        if (order != null) installPositionEpochs(parser.ctx, order)
         parser.parse()
         val stats = parser.ctx.epochStats
         return Summary(count, parser.ctx.sppfStorage.internedNodeCount,
@@ -63,7 +63,6 @@ object ComponentGll {
             remainingHandled = parser.ctx.descriptors.handledEntryCount,
             remainingCompletionEndpoints = parser.ctx.recognitionCompletions?.endpointCount ?: 0,
             remainingDeferredEndpoints = parser.ctx.deferredReturns?.retainedEndCount ?: 0,
-            deferredReturnsEnabled = parser.ctx.deferredReturns != null,
-            deferredReturnCursorsEnabled = parser.ctx.deferredReturns?.cursorsEnabled == true)
+            deferredReturnsEnabled = parser.ctx.deferredReturns != null)
     }
 }

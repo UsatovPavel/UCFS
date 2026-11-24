@@ -1,6 +1,7 @@
 package parser
 
 import java.util.ConcurrentModificationException
+import java.io.IOException
 import org.junit.jupiter.api.Test
 import org.ucfs.gss.GssNode
 import org.ucfs.input.CallLoopInputGraph
@@ -144,6 +145,36 @@ class ReturnCursorDeliveryTest {
         assertEquals(1, f.output.size)
         fault = false; assertTrue(f.groups.flushOne())
         assertEquals(setOf(11, 22), f.output.toSet()); assertFalse(f.groups.flushOne())
+    }
+
+    // Checked callback failures must preserve the same unacknowledged obligation.
+    @Test fun checkedCollectionFailureRemainsPendingAndBlocksRetirementUntilRetry() {
+        var fault = true
+        val failure = IOException("recoverable edge lookup")
+        val input = object : InputGraph<Int, TerminalInputLabel>() {
+            override fun getEdges(from: Int): MutableList<Edge<Int, TerminalInputLabel>> {
+                if (fault) throw failure
+                return super.getEdges(from)
+            }
+        }
+        val f = Fixture(input); f.add(); f.groups.popped(f.child, 1)
+        assertSame(failure, assertFailsWith<IOException> { f.groups.flushOne() })
+        assertFailsWith<IllegalStateException> { f.groups.retireCompletedEnds() }
+        fault = false; assertTrue(f.groups.flushOne())
+        assertEquals(listOf(11), f.output); assertFalse(f.groups.flushOne())
+        f.groups.retireCompletedEnds(); assertEquals(0L, f.groups.retainedEndCount)
+    }
+
+    @Test fun checkedSendFailureDoesNotDiscardUnseenTargets() {
+        val f = Fixture(); var fault = true
+        val failure = IOException("recoverable send")
+        f.onSend = { if (fault) throw failure }
+        f.add(); f.groups.popped(f.child, 1); f.groups.popped(f.child, 2)
+        assertSame(failure, assertFailsWith<IOException> { f.groups.flushOne() })
+        assertFailsWith<IllegalStateException> { f.groups.retireCompletedEnds() }
+        fault = false; assertTrue(f.groups.flushOne())
+        assertEquals(setOf(11, 22), f.output.toSet()); assertFalse(f.groups.flushOne())
+        f.groups.retireCompletedEnds()
     }
 
     // A shared cursor across distinct caller/return keys loses one continuation.

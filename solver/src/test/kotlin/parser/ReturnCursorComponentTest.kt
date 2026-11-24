@@ -50,7 +50,9 @@ class ReturnCursorComponentTest {
         repeat(2) {
             val input = InputGraph<Int, TerminalInputLabel>().also(::populate)
             val pairs = ArrayList<Pair<Int, Int>>()
-            val summary = ComponentGll.forEachPair(grammar(), input) { from, to -> pairs.add(from to to) }
+            val summary = ReturnCursorTestProgress.expect(true) {
+                ComponentGll.forEachPair(grammar(), input) { from, to -> pairs.add(from to to) }
+            }
             assertAll36Pairs(pairs)
             assertEquals("component-epochs", summary.mode)
             assertEquals(8L, summary.retiredComponents)
@@ -59,7 +61,6 @@ class ReturnCursorComponentTest {
             assertEquals(0L, summary.remainingCompletionEndpoints)
             assertEquals(0, summary.retainedRootRanges)
             assertTrue(summary.deferredReturnsEnabled)
-            assertTrue(summary.deferredReturnCursorsEnabled)
         }
     }
 
@@ -67,13 +68,14 @@ class ReturnCursorComponentTest {
     @Test fun uncertifiedTopologyKeepsOrdinaryGroupedDeliveryWithAllPairs() = withCursorFlags {
         val input = object : InputGraph<Int, TerminalInputLabel>() { }.also(::populate)
         val pairs = ArrayList<Pair<Int, Int>>()
-        val summary = ComponentGll.forEachPair(grammar(), input) { from, to -> pairs.add(from to to) }
+        val summary = ReturnCursorTestProgress.expect(false) {
+            ComponentGll.forEachPair(grammar(), input) { from, to -> pairs.add(from to to) }
+        }
         assertAll36Pairs(pairs)
         assertEquals("streaming-ordinary", summary.mode)
         assertEquals(0L, summary.retiredComponents)
         assertTrue(summary.remainingCompletionEndpoints > 0)
         assertTrue(summary.deferredReturnsEnabled)
-        assertFalse(summary.deferredReturnCursorsEnabled)
         assertEquals(0, summary.retainedRootRanges)
     }
 
@@ -81,11 +83,12 @@ class ReturnCursorComponentTest {
         System.setProperty("ucfs.gll.return-log-cursors", "false")
         val input = InputGraph<Int, TerminalInputLabel>().also(::populate)
         val pairs = ArrayList<Pair<Int, Int>>()
-        val summary = ComponentGll.forEachPair(grammar(), input) { from, to -> pairs.add(from to to) }
+        val summary = ReturnCursorTestProgress.expect(false) {
+            ComponentGll.forEachPair(grammar(), input) { from, to -> pairs.add(from to to) }
+        }
         assertAll36Pairs(pairs)
         assertEquals("component-epochs", summary.mode)
         assertTrue(summary.deferredReturnsEnabled)
-        assertFalse(summary.deferredReturnCursorsEnabled)
         assertEquals(0L, summary.remainingDeferredEndpoints)
     }
 }

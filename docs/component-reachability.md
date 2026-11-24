@@ -43,10 +43,13 @@ active delivery or membership updates are rejected. A failed internal delivery
 may replay already sent targets on retry; normal descriptor membership removes
 those repeated obligations.
 
-`Summary.deferredReturnsEnabled` and `deferredReturnCursorsEnabled` report actual
-manager configuration. Retention logs additionally expose `return_cursor_mode`
-and `return_cursor_log_entries`. A requested flag does not imply that an
-uncertified or legacy fallback used it.
+`Summary.deferredReturnsEnabled` reports whether a deferred-return manager exists.
+With `ucfs.gll.progress=true`, the `#UCFS-GLL-position-scc` record reports the
+installed policy as `return_cursors_enabled=true|false`. This is read after
+epoch installation; the public Summary constructor and copy ABI stay unchanged.
+Retention logs additionally expose `return_cursor_mode` and
+`return_cursor_log_entries`. A requested flag does not imply that an uncertified
+or legacy fallback used it.
 
 This representation removes per-group endpoint copies. Large input SCCs, required
 GLL facts, future work and consumer result storage still determine total memory.

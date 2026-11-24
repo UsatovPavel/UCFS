@@ -2,6 +2,7 @@ package parser
 
 import java.lang.management.ManagementFactory
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.ucfs.input.InputGraph
 import org.ucfs.input.TerminalInputLabel
 import org.ucfs.parser.ComponentGll
@@ -10,7 +11,7 @@ import org.ucfs.rsm.symbol.Nonterminal
 import org.ucfs.rsm.symbol.Term
 import kotlin.test.*
 
-/** SOURCE-ONLY. No compilation or run while the whole-program JVM is active. */
+/** Dedicated retained-heap control; requires G1, whose explicit old GC is checked. */
 class ReturnCursorQueryMemoryCostTest {
     private val mid = 10000
     private val p = 10001
@@ -68,6 +69,8 @@ class ReturnCursorQueryMemoryCostTest {
     private fun warm() { ComponentGll.forEachPair(grammar(), input(2, 16)) { _, _ -> } }
 
     @Test fun delayedNewEndsDoNotRequireAnEndpointSetForEveryWaitingReturnGroup() {
+        assumeTrue(ManagementFactory.getGarbageCollectorMXBeans().any { it.name == "G1 Old Generation" },
+            "retained-heap cost control requires G1; dedicated gate must execute it")
         val flags = listOf("ucfs.reach.compact", "ucfs.reach.endpoint-pops", "ucfs.gll.return-lookahead",
             "ucfs.gll.return-terminal-step", "ucfs.gll.grouped-returns", "ucfs.reach.factor-final-keys",
             "ucfs.reach.factor-empty-keys", "ucfs.gll.accepted-columns", "ucfs.gll.return-log-cursors")
@@ -81,7 +84,7 @@ class ReturnCursorQueryMemoryCostTest {
             val before = heap()
             var extraAtFirstLateRoot: Long? = null
             var count = 0
-            val summary = ComponentGll.forEachPair(rsm, graph) { from, to ->
+            val summary = ReturnCursorTestProgress.expect(true) { ComponentGll.forEachPair(rsm, graph) { from, to ->
                 assertTrue(from in 0 until groups)
                 val target = if (to == mid) 0 else {
                     assertTrue(to in endBase until endBase + ends)
@@ -91,12 +94,11 @@ class ReturnCursorQueryMemoryCostTest {
                 assertFalse(pairs[key], "duplicate $from,$to")
                 pairs[key] = true; count++
                 if (to >= endBase && extraAtFirstLateRoot == null) extraAtFirstLateRoot = heap() - before
-            }
+            } }
             assertEquals(524352, count)
             assertTrue(pairs.all { it })
             assertEquals(1L, summary.retiredComponents)
             assertEquals(0, summary.retainedRootRanges)
-            assertTrue(summary.deferredReturnCursorsEnabled)
             val extra = assertNotNull(extraAtFirstLateRoot)
             println("return-cursor live at first late root: groups=$groups ends=$ends extra=$extra budget=${8L*1024*1024}; runtime=${System.getProperty("java.runtime.version")}; $summary")
             assertTrue(extra < 8L * 1024 * 1024, "per-group copied end notifications retain $extra bytes")
