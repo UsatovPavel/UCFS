@@ -18,6 +18,7 @@ object ComponentGll {
         val remainingCompletionEndpoints: Long = 0,
         val remainingDeferredEndpoints: Long = 0,
         val deferredReturnsEnabled: Boolean = false,
+        val deferredReturnCursorsEnabled: Boolean = false,
     )
 
     fun <V, L : ILabel> forEachPair(
@@ -62,6 +63,7 @@ object ComponentGll {
             remainingHandled = parser.ctx.descriptors.handledEntryCount,
             remainingCompletionEndpoints = parser.ctx.recognitionCompletions?.endpointCount ?: 0,
             remainingDeferredEndpoints = parser.ctx.deferredReturns?.retainedEndCount ?: 0,
-            deferredReturnsEnabled = parser.ctx.deferredReturns != null)
+            deferredReturnsEnabled = parser.ctx.deferredReturns != null,
+            deferredReturnCursorsEnabled = parser.ctx.deferredReturns?.cursorsEnabled == true)
     }
 }

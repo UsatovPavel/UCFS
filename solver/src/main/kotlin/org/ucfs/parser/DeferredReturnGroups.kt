@@ -23,6 +23,7 @@ internal class DeferredReturnGroups<V, L : ILabel>(
         private val initialOwner: GssNode<V>,
         oldEnds: ((GssNode<V>, (V) -> Unit) -> Unit)?,
         source: RecognitionCompletions<V>?,
+        cursorMode: Boolean,
     ) {
         private var replay = source?.replayView(initialOwner)
         private var notified = replay?.size ?: 0
@@ -31,6 +32,9 @@ internal class DeferredReturnGroups<V, L : ILabel>(
             else oldEnds(initialOwner) { add(it) }
         } else null
         private var version = 0L
+        private var cursorEnds = if (cursorMode) ArrayList(checkNotNull(owned)) else null
+        var epoch = 0L
+            private set
         val isShared: Boolean get() = replay != null
         val size: Int get() = owned?.size ?: notified
 
@@ -46,6 +50,20 @@ internal class DeferredReturnGroups<V, L : ILabel>(
                 // clear a newly requeued all-ends task after that mutation.
                 if (version != expectedVersion) throw ConcurrentModificationException()
             }
+        }
+
+        /** Capture a notified prefix; callbacks cannot silently extend or retire it. */
+        fun forEachCursorEnd(from: Int, visit: (V) -> Unit): Int {
+            val values = checkNotNull(cursorEnds)
+            val limit = values.size
+            check(from in 0..limit)
+            val expectedVersion = version
+            for (index in from until limit) {
+                if (version != expectedVersion) throw ConcurrentModificationException()
+                visit(values[index])
+                if (version != expectedVersion) throw ConcurrentModificationException()
+            }
+            return limit
         }
 
         fun add(owner: GssNode<V>, end: V): Boolean {
@@ -72,21 +90,32 @@ internal class DeferredReturnGroups<V, L : ILabel>(
                 notified = 0
             }
             val added = owned!!.add(end)
-            if (added) version++
+            if (added) {
+                cursorEnds?.add(end)
+                version++
+            }
             return added
         }
         val groups = HashMap<Key<V>, Group<V>>()
 
         fun retireEnds() {
             check(replay == null) { "borrowed completion logs cannot be retired" }
+            if (cursorEnds != null) {
+                check(epoch != Long.MAX_VALUE) { "return cursor epoch exhausted" }
+                cursorEnds = ArrayList()
+                epoch++
+            }
             owned = HashSet()
             version++
         }
     }
-    private class Group<V>(val node: Node<V>, val key: Key<V>, val matcher: TerminalSetMatcher<V>) {
+    private class Group<V>(val node: Node<V>, val key: Key<V>, val matcher: TerminalSetMatcher<V>, cursorMode: Boolean) {
         var allEnds = false
         var queued = false
-        val pendingEnds = HashSet<V>()
+        val pendingEnds = if (cursorMode) null else HashSet<V>()
+        var nextEnd = 0
+        var epoch = 0L
+        var terminalRevision = 0L
     }
     private val nodes = HashMap<GssNode<V>, Node<V>>()
     private val queue = ArrayDeque<Group<V>>()
@@ -98,20 +127,27 @@ internal class DeferredReturnGroups<V, L : ILabel>(
     private var groupCount = 0L
     private var terminalCount = 0L
     private var endCount = 0L
+    private var cursorMode = false
+    private var flushDepth = 0
+    private var mutationDepth = 0
     private var epochTouched: MutableSet<Node<V>>? = null
     private fun touch(node: Node<V>) {
         epochTouched?.add(node)
     }
     val hasPending: Boolean get() = queue.isNotEmpty()
     internal val retainedEndCount: Long get() = endCount
+    internal val cursorsEnabled: Boolean get() = cursorMode
 
-    internal fun enableEpochRetirement() {
+    internal fun enableEpochRetirement(useCursors: Boolean = java.lang.Boolean.getBoolean("ucfs.gll.return-log-cursors")) {
         check(nodes.isEmpty() && sharedSource == null)
+        check(flushDepth == 0 && mutationDepth == 0) { "cannot configure active return delivery" }
+        cursorMode = useCursors
         epochTouched = Collections.newSetFromMap(IdentityHashMap())
     }
 
     /** Keep persistent caller/matcher registrations; only fully delivered ends expire. */
     internal fun retireCompletedEnds() {
+        check(!cursorMode || (flushDepth == 0 && mutationDepth == 0)) { "cannot retire active return delivery" }
         check(queue.isEmpty() && sharedSource == null)
         val touched = checkNotNull(epochTouched)
         for (node in touched) {
@@ -124,11 +160,12 @@ internal class DeferredReturnGroups<V, L : ILabel>(
     internal fun retentionSummary(): String =
         "return_nodes=${nodes.size};return_groups=$groupCount;return_terminals=$terminalCount;return_ends=$endCount;" +
             "return_shared_nodes=$sharedNodeCount;return_borrowed_ends=$sharedEndCount;return_owned_end_entries=${endCount-sharedEndCount};" +
-            "pending_groups=${queue.size}"
+            "pending_groups=${queue.size};return_cursor_mode=$cursorMode;return_cursor_log_entries=${if (cursorMode) endCount else 0}"
 
     /** Only the explicit recognition-history provider may use a replay view. */
     internal fun shareHistories(source: () -> RecognitionCompletions<V>?) {
         check(nodes.isEmpty()) { "shared histories must be configured before return nodes" }
+        check(!cursorMode) { "return cursors require owned epoch histories" }
         val provider: (GssNode<V>, (V) -> Unit) -> Unit = { owner, visit ->
             val history = source()
             if (history == null) owner.popped.forEach { visit(it.inputTo) }
@@ -151,7 +188,17 @@ internal class DeferredReturnGroups<V, L : ILabel>(
     private fun schedule(group: Group<V>) {
         if (!group.queued) { group.queued = true; queue.addLast(group) }
     }
-    fun add(callee: GssNode<V>, caller: GssNode<V>, returnState: RsmState) {
+    private inline fun cursorMutation(action: () -> Unit) {
+        if (!cursorMode) { action(); return }
+        check(mutationDepth == 0) { "recursive return cursor mutation" }
+        mutationDepth++
+        try { action() } finally { mutationDepth-- }
+    }
+
+    fun add(callee: GssNode<V>, caller: GssNode<V>, returnState: RsmState) =
+        cursorMutation { addGroup(callee, caller, returnState) }
+
+    private fun addGroup(callee: GssNode<V>, caller: GssNode<V>, returnState: RsmState) {
         require(isEligible(returnState))
         val edge = returnState.terminalEdgesStorage.single()
         val node = nodes.getOrPut(callee) {
@@ -160,23 +207,29 @@ internal class DeferredReturnGroups<V, L : ILabel>(
             // The chosen null source means the legacy popped list. Do not
             // evaluate a stateful provider again through the wrapper.
             val initialEnds = if (shared) null else oldEnds
-            Node(callee, initialEnds, source).also {
+            Node(callee, initialEnds, source, cursorMode).also {
                 endCount += it.size
                 if (it.size > 0) touch(it)
                 if (it.isShared) { sharedNodeCount++; sharedEndCount += it.size }
             }
         }
         val key = Key(caller, edge.destinationState)
-        val group = node.groups.getOrPut(key) { Group(node, key, matcher()).also { groupCount++ } }
+        val group = node.groups.getOrPut(key) { Group(node, key, matcher(), cursorMode).also { groupCount++ } }
         if (group.matcher.add(edge.symbol as ITerminal)) {
             terminalCount++
+            if (cursorMode) {
+                check(group.terminalRevision != Long.MAX_VALUE) { "return matcher revision exhausted" }
+                group.terminalRevision++
+            }
             group.allEnds = true
-            group.pendingEnds.clear()
+            group.pendingEnds?.clear()
             schedule(group)
         }
     }
     /** Called after the normal GSS has stored the completion and delivered ordinary edges. */
-    fun popped(callee: GssNode<V>, end: V) {
+    fun popped(callee: GssNode<V>, end: V) = cursorMutation { recordPop(callee, end) }
+
+    private fun recordPop(callee: GssNode<V>, end: V) {
         val node = nodes[callee] ?: return
         val wasShared = node.isShared
         val oldSize = node.size
@@ -190,21 +243,46 @@ internal class DeferredReturnGroups<V, L : ILabel>(
         endCount++
         if (node.isShared) sharedEndCount++
         for (group in node.groups.values) {
-            if (!group.allEnds) group.pendingEnds.add(end)
+            if (!group.allEnds) group.pendingEnds?.add(end)
             schedule(group)
         }
     }
     /** True means a task was processed, including a task producing no successor. */
     fun flushOne(): Boolean {
+        check(!cursorMode || (flushDepth == 0 && mutationDepth == 0)) { "recursive return cursor flush" }
         val group = queue.pollFirst() ?: return false
         group.queued = false
+        if (cursorMode) return flushCursorGroup(group)
         val targets = HashSet<V>()
         if (group.allEnds) group.node.forEachEnd { end -> targets.addAll(group.matcher.targets(end)) }
-        else for (end in group.pendingEnds) targets.addAll(group.matcher.targets(end))
+        else for (end in checkNotNull(group.pendingEnds)) targets.addAll(group.matcher.targets(end))
         group.allEnds = false
-        group.pendingEnds.clear()
+        checkNotNull(group.pendingEnds).clear()
         // Union across the entire flush: DescriptorsStorage does not deduplicate pending entries.
         for (target in targets) send(group.key.caller, group.key.destination, target)
         return true
+    }
+
+    /** Acknowledge the captured prefix only; callbacks may have queued later work. */
+    private fun flushCursorGroup(group: Group<V>): Boolean {
+        flushDepth++
+        try {
+            val epoch = group.node.epoch
+            val revision = group.terminalRevision
+            val from = if (group.allEnds || group.epoch != epoch) 0 else group.nextEnd
+            val targets = HashSet<V>()
+            val limit = group.node.forEachCursorEnd(from) { end -> targets.addAll(group.matcher.targets(end)) }
+            for (target in targets) send(group.key.caller, group.key.destination, target)
+            group.nextEnd = limit
+            group.epoch = epoch
+            if (group.terminalRevision == revision) group.allEnds = false
+            return true
+        } catch (failure: RuntimeException) {
+            // Collection/send did not complete: retain the old acknowledgement.
+            schedule(group)
+            throw failure
+        } finally {
+            flushDepth--
+        }
     }
 }

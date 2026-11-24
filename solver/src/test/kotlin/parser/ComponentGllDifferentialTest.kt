@@ -47,10 +47,11 @@ class ComponentGllDifferentialTest {
         }
     }
 
-    @Test fun hundredRecursiveRsmGraphsMatchIndependentClosureAndOrdinaryGllInBothPolicies() {
+    @Test fun hundredRecursiveRsmGraphsMatchIndependentClosureAndOrdinaryGllInThreePolicies() {
         val flags = listOf("ucfs.reach.compact", "ucfs.reach.endpoint-pops", "ucfs.gll.return-lookahead",
             "ucfs.gll.return-terminal-step", "ucfs.gll.grouped-returns", "ucfs.gll.prefix-scc",
-            "ucfs.gll.share-completion-ends", "ucfs.reach.factor-empty-keys", "ucfs.gll.accepted-columns")
+            "ucfs.gll.share-completion-ends", "ucfs.reach.factor-empty-keys", "ucfs.gll.accepted-columns",
+            "ucfs.gll.return-log-cursors")
         val old = flags.associateWith { System.getProperty(it) }
         val random = Random(20261123)
         try {
@@ -78,11 +79,12 @@ class ComponentGllDifferentialTest {
                 flags.forEach { System.setProperty(it, "false") }
                 val full = Gll.gll(wrapper.startState, graph).parse().map { it.inputFrom to it.inputTo }.toSet()
                 assertEquals(expected, full, "ordinary full GLL case $case")
-                for (optimized in listOf(false, true)) {
-                    flags.forEach { System.setProperty(it, optimized.toString()) }
+                for (policy in 0..2) {
+                    flags.forEach { System.setProperty(it,
+                        (if (it == "ucfs.gll.return-log-cursors") policy == 2 else policy > 0).toString()) }
                     val pairs = ArrayList<Pair<Int, Int>>()
                     val summary = ComponentGll.forEachPair(wrapper.startState, graph) { a, b -> pairs.add(a to b) }
-                    assertEquals(expected, pairs.toSet(), "component case $case optimized=$optimized")
+                    assertEquals(expected, pairs.toSet(), "component case $case policy=$policy")
                     assertEquals(expected.size, pairs.size, "duplicate root case $case")
                     assertEquals(0L, summary.remainingHandled)
                     assertEquals(0L, summary.remainingCompletionEndpoints)
