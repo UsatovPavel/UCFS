@@ -219,4 +219,107 @@ class BulkLeafReplayTest {
         val ends = update.replay().second
         assertEquals(setOf(1, 2), ends.toSet())
     }
+
+    @Test fun constructionCallbackCmeAbortsWithoutRetryAndClearsReplayGuard() {
+        lateinit var f: F
+        val backing = mapOf(0 to 0, 1 to 1, 2 to 2)
+        val failure = java.util.ConcurrentModificationException("construction callback abort")
+        var once = true
+        val dictionary = object : Map<Int, Int> by backing {
+            override fun get(key: Int): Int? {
+                if (key == 1 && once) {
+                    once = false; f.c.record(f.child, 2); throw failure
+                }
+                return backing[key]
+            }
+        }
+        f = F(ordinals = dictionary)
+        f.c.recordAccepted(f.caller, 0, f.control); f.c.record(f.child, 1)
+        val output = ArrayList<Int>()
+        assertSame(failure, assertFailsWith<java.util.ConcurrentModificationException> {
+            val fast = f.c.replayUnknownLeafEnds(f.child, f.caller, f.control) { output.add(it) }
+            if (!fast) f.c.forEach(f.child) { output.add(it) }
+        })
+        assertTrue(output.isEmpty(), "callback failure must abort before scalar retry")
+        assertEquals(setOf(1, 2), f.replay().second.toSet(), "replay guard not released")
+    }
+
+    @Test fun representativeHashCmeAbortsWithoutRetryAndClearsReplayGuard() {
+        val a = nt("abort-caller"); val b = nt("abort-child")
+        val zero = Value(0); val dictionary = Value(1); val stored = Value(1); val second = Value(2)
+        val caller = GssNode(a.startState, zero); val child = GssNode(b.startState, zero)
+        val control = RsmState(a, isFinal = true)
+        val c = RecognitionCompletions<Value>(enableColumns = false)
+        c.enableBulkLeafReplay(assertNotNull(BulkLeafReplayState.create(mapOf(zero to 0, dictionary to 1, second to 2))))
+        c.recordAccepted(caller, zero, control); c.record(child, stored)
+        assertTrue(c.replayUnknownLeafEnds(child, caller, control) {})
+        val failure = java.util.ConcurrentModificationException("representative hash abort")
+        dictionary.onHash = { dictionary.onHash = null; c.record(child, second); throw failure }
+        val output = ArrayList<Value>()
+        assertSame(failure, assertFailsWith<java.util.ConcurrentModificationException> {
+            val fast = c.replayUnknownLeafEnds(child, caller, control) { output.add(it) }
+            if (!fast) c.forEach(child) { output.add(it) }
+        })
+        assertTrue(output.isEmpty())
+        assertTrue(c.replayUnknownLeafEnds(child, caller, control) { output.add(it) })
+        assertEquals(setOf(1, 2), output.map { it.id }.toSet())
+        assertSame(stored, output.single { it.id == 1 })
+    }
+
+    @Test fun deliveryCallbackCmeAbortsWithoutRetryAndClearsReplayGuard() {
+        val f = F(); f.c.recordAccepted(f.caller, 0, f.control); f.c.record(f.child, 1)
+        val failure = java.util.ConcurrentModificationException("delivery abort")
+        var calls = 0
+        val visit: (Int) -> Unit = {
+            calls++
+            if (calls == 1) { f.c.record(f.child, 2); throw failure }
+        }
+        assertSame(failure, assertFailsWith<java.util.ConcurrentModificationException> {
+            val fast = f.c.replayUnknownLeafEnds(f.child, f.caller, f.control, visit)
+            if (!fast) f.c.forEach(f.child, visit)
+        })
+        assertEquals(1, calls, "failed visitor must not be retried")
+        assertEquals(setOf(1, 2), f.replay().second.toSet())
+    }
+
+    private class CostKey(val id: Int) {
+        override fun hashCode(): Int { lookups++; return id }
+        override fun equals(other: Any?) = other is CostKey && id == other.id
+        companion object { var lookups = 0L }
+    }
+
+    @Test fun singletonChildrenDoNotScanHugeExceptionsOrBuildHugeColdCallerRows() {
+        val values = List(65537) { CostKey(it) }
+        val dictionary = values.withIndex().associate { it.value to it.index }
+        val a = nt("singleton-caller"); val b = nt("singleton-child")
+        val control = RsmState(a, isFinal = true)
+        val caller = GssNode(a.startState, values[0])
+        val warmChild = GssNode(b.startState, values[0])
+        fun completions() = RecognitionCompletions<CostKey>(enableColumns = false).also {
+            it.enableBulkLeafReplay(assertNotNull(BulkLeafReplayState.create(dictionary, 16L shl 20)))
+        }
+        for (warmExceptions in listOf(true, false)) {
+            val c = completions()
+            c.recordAccepted(caller, values[0], control)
+            if (warmExceptions) {
+                c.record(warmChild, values[0])
+                assertTrue(c.replayUnknownLeafEnds(warmChild, caller, control) { fail("known warm endpoint") })
+                values.drop(1).forEach { c.record(caller, it) }
+            } else values.drop(1).forEach { c.recordAccepted(caller, it, control) }
+            CostKey.lookups = 0
+            val output = ArrayList<CostKey>()
+            repeat(8) { index ->
+                val child = GssNode(b.startState, values[index + 1])
+                c.record(child, values[0])
+                val fast = c.replayUnknownLeafEnds(child, caller, control) { output.add(it) }
+                if (!fast) c.forEach(child) { endpoint ->
+                    if (!c.wasAcceptedAt(caller, control, endpoint)) output.add(endpoint)
+                }
+            }
+            assertTrue(output.isEmpty(), "every singleton end was already accepted at the selected leaf")
+            assertTrue(CostKey.lookups <= 512,
+                "singleton replay scanned a large caller: warmExceptions=$warmExceptions hashes=${CostKey.lookups}")
+        }
+    }
+
 }

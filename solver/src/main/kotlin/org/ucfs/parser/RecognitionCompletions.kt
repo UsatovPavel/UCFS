@@ -53,6 +53,13 @@ internal class RecognitionCompletions<V>(
         if (callerHistory == null || callerHistory.selected !== control) return state.rejectUnqualifiedReplay()
         if (childHistory == null || childHistory.ends.size == 0 ||
             (child === caller && callerHistory.exceptions.isNullOrEmpty())) return state.acceptEmptyDelta(this)
+        // Scalar replay is cheaper than scanning a larger exception set, or
+        // building a much larger cold caller row for a tiny child history.
+        val childSize = childHistory.ends.size
+        if ((callerHistory.exceptions?.size ?: 0) > childSize ||
+            (!state.hasCompleteRow(caller) && callerHistory.ends.size.toLong() > 64L * childSize)) {
+            return state.rejectUnqualifiedReplay()
+        }
         return state.replay(this, child, caller, false,
             selected = { bulkLeafReplay === state && callerHistory?.selected === control },
             childEnds = { emit -> forEach(child, emit) },

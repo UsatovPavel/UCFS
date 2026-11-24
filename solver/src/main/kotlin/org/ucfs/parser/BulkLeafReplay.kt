@@ -1,6 +1,5 @@
 package org.ucfs.parser
 
-import java.util.ConcurrentModificationException
 import java.util.IdentityHashMap
 import org.ucfs.gss.GssNode
 
@@ -93,6 +92,9 @@ internal class BulkLeafReplayState<V> private constructor(
         }
     }
 
+    /** A cost hint only: absence never authorizes suppression of a completion. */
+    fun hasCompleteRow(node: GssNode<V>): Boolean = rows.containsKey(node)
+
     fun rejectUnqualifiedReplay(): Boolean { replayCalls++; return fallback() }
 
     /** Caller already proved an empty selected delta without any callbacks. */
@@ -164,9 +166,6 @@ internal class BulkLeafReplayState<V> private constructor(
         } catch (_: BudgetRefusal) {
             pressure = true
             return null
-        } catch (failure: ConcurrentModificationException) {
-            if (!valid()) return null
-            throw failure
         } finally {
             if (!published) {
                 row.close()
@@ -270,9 +269,6 @@ internal class BulkLeafReplayState<V> private constructor(
                 InvalidSnapshot, DeltaLimit -> Unit
             }
             return fallback()
-        } catch (failure: ConcurrentModificationException) {
-            if (!valid()) return fallback()
-            throw failure
         } finally {
             scratchCount = 0
             replayActive = false
