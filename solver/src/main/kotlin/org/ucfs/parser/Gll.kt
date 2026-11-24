@@ -127,6 +127,7 @@ class Gll<VertexType, LabelType : ILabel> private constructor(
                                     catch (_: RuntimeException) { false }
                                 if (safe) {
                                     val completions = RecognitionCompletions<VertexType>(enableColumns = acceptedColumns)
+                                    context.bulkLeafReplay?.let(completions::enableBulkLeafReplay)
                                     context.recognitionCompletions = completions
                                     val empty = context.recognitionEmpty
                                     context.descriptors.knownHandled = { descriptor ->
@@ -134,7 +135,10 @@ class Gll<VertexType, LabelType : ILabel> private constructor(
                                             descriptor.gssNode, descriptor.rsmState, descriptor.inputPosition)
                                     }
                                 }
-                                if (progress) System.err.println("#UCFS-GLL-endpoint-pops: $safe")
+                                if (progress) {
+                                    System.err.println("#UCFS-GLL-endpoint-pops: $safe")
+                                    System.err.println("#UCFS-GLL-bulk-leaf-replay: enabled=${context.recognitionCompletions?.bulkLeafReplayEnabled == true};")
+                                }
                             }
                             if (prefix) {
                                 val memo = if (usePreparedMemo && batchPrepared) preparedMemo

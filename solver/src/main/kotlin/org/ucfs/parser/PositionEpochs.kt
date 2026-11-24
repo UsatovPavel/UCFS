@@ -26,7 +26,9 @@ internal fun <V, L : ILabel> installPositionEpochs(ctx: Context<V, L>, order: Po
         check(ctx.deferredReturns?.hasPending != true) { "deferred returns must reach a local fixed point" }
         stats.observe(ctx)
         ctx.deferredReturns?.retireCompletedEnds()
+        ctx.recognitionCompletions?.retireBulkIndices()
         val fresh = RecognitionCompletions<V>(enableColumns = acceptedColumns)
+        ctx.bulkLeafReplay?.let(fresh::enableBulkLeafReplay)
         ctx.recognitionCompletions = fresh
         // Replace the closure as well as its authority; do not retain the first epoch.
         val empty = ctx.recognitionEmpty

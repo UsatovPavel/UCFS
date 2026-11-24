@@ -23,6 +23,10 @@ internal class OpenAddressingInterner<T : Any>(initialCapacity: Int = 16) {
 
     fun contains(value: T): Boolean = slots[locate(value)] != null
 
+    /** Nonmutating lookup of the actually stored equal object. */
+    @Suppress("UNCHECKED_CAST")
+    fun find(value: T): T? = slots[locate(value)] as T?
+
     /** Visit stored values without allocating an entry wrapper for each key. */
     @Suppress("UNCHECKED_CAST")
     fun forEach(visit: (T) -> Unit) {

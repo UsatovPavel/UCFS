@@ -25,6 +25,45 @@ internal class RecognitionCompletions<V>(
     }
     // A GSS node's old popped field was owned by that physical node, not by equals().
     private val histories = IdentityHashMap<GssNode<V>, History>()
+    private var bulkLeafReplay: BulkLeafReplayState<V>? = null
+    internal val bulkLeafReplayEnabled: Boolean get() = bulkLeafReplay != null
+
+    internal fun enableBulkLeafReplay(state: BulkLeafReplayState<V>) {
+        if (bulkLeafReplay === state) return
+        check(bulkLeafReplay == null)
+        state.attachOwner(this)
+        bulkLeafReplay = state
+    }
+
+    internal fun retireBulkIndices() {
+        val state = bulkLeafReplay ?: return
+        state.retireOwner(this)
+        bulkLeafReplay = null
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun endpointValue(value: Any): V = if (value === nullEndpoint) null as V else value as V
+
+    internal fun replayUnknownLeafEnds(
+        child: GssNode<V>, caller: GssNode<V>, control: RsmState, visit: (V) -> Unit,
+    ): Boolean {
+        val state = bulkLeafReplay ?: return false
+        val childHistory = histories[child]
+        val callerHistory = histories[caller]
+        if (callerHistory == null || callerHistory.selected !== control) return state.rejectUnqualifiedReplay()
+        if (childHistory == null || childHistory.ends.size == 0 ||
+            (child === caller && callerHistory.exceptions.isNullOrEmpty())) return state.acceptEmptyDelta(this)
+        return state.replay(this, child, caller, false,
+            selected = { bulkLeafReplay === state && callerHistory?.selected === control },
+            childEnds = { emit -> forEach(child, emit) },
+            callerEnds = { emit -> forEach(caller, emit) },
+            exceptions = { emit -> callerHistory?.exceptions?.forEach { emit(endpointValue(it)) } },
+            findStoredChild = { key, emit ->
+                val stored = childHistory?.ends?.find(key ?: nullEndpoint)
+                if (stored == null) false else { emit(endpointValue(stored)); true }
+            },
+            visit = visit)
+    }
     private var nextCacheOrdinal = 1L
     private var columns: AcceptedColumnCache? = null
     var acceptedColumnLookups = 0L
@@ -62,6 +101,24 @@ internal class RecognitionCompletions<V>(
         record(node, end, control)
 
     private fun record(node: GssNode<V>, end: V, control: RsmState?): Boolean {
+        val state = bulkLeafReplay ?: return recordWithoutBulk(node, end, control)
+        state.beginRecord(this)
+        try {
+            val added = recordWithoutBulk(node, end, control)
+            if (added) state.endpointAdded(node, end)
+            return added
+        } catch (failure: Exception) {
+            // The main set may already contain a new end. A retry can then
+            // return added=false, so a partial side index must not survive.
+            state.invalidate(node)
+            histories[node]?.let { disable(it) }
+            throw failure
+        } finally {
+            state.endRecord()
+        }
+    }
+
+    private fun recordWithoutBulk(node: GssNode<V>, end: V, control: RsmState?): Boolean {
         val history = histories.getOrPut(node) { newHistory() }
         val key: Any = end ?: nullEndpoint
         if (!history.disabled && history.selected == null && control != null && control.isFinal &&

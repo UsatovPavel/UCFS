@@ -120,8 +120,13 @@ interface IGll<InputNodeType, LabelType : ILabel> {
 
         val completions = ctx.recognitionCompletions
         if (completions != null) {
-            if (registration.replayRequired) completions.forEach(newGssNode) { end ->
-                resumeRecognitionReturn(ctx, descriptor.gssNode, destinationRsmState, end)
+            if (registration.replayRequired) {
+                val resume: (InputNodeType) -> Unit = { end ->
+                    resumeRecognitionReturn(ctx, descriptor.gssNode, destinationRsmState, end)
+                }
+                if (!completions.replayUnknownLeafEnds(newGssNode, descriptor.gssNode, destinationRsmState, resume)) {
+                    completions.forEach(newGssNode, resume)
+                }
             }
             return
         }
@@ -186,6 +191,7 @@ class DescriptorProbeLimitReached(message: String) : RuntimeException(message)
 private fun <V, L : ILabel> reportRetention(ctx: Context<V, L>, processed: Long, flushes: Long) {
     val groups = ctx.deferredReturns?.retentionSummary() ?: "return_groups=0"
     val cache = ctx.recognitionCompletions
+    val bulkInfo = ctx.bulkLeafReplay?.let { ";" + it.retentionSummary() } ?: ";bulk_leaf_mode=false"
     val epoch = ctx.epochStats
     val epochInfo = if (epoch == null) "" else
         ";retired_components=${epoch.retired};peak_live_handled=${epoch.peakHandled};" +
@@ -194,13 +200,14 @@ private fun <V, L : ILabel> reportRetention(ctx: Context<V, L>, processed: Long,
         "handled_keys=${ctx.descriptors.handledEntryCount};pending_entries=${ctx.descriptors.pendingEntryCount};" +
         "factored_handled_keys=${ctx.descriptors.factoredHandledEntryCount};factored_handled_rows=${ctx.descriptors.factoredHandledRowCount};" +
         "gss_nodes=${ctx.gss.nodes.size};completion_keys=${ctx.recognitionCompletions?.endpointCount ?: "legacy"};" +
-        "ranges=${ctx.sppfStorage.internedNodeCount};" +
+        "ranges=${ctx.sppfStorage.internedNodeCount};materialized_root_pairs=${ctx.parseResults.size};" +
+        "selected_pair_emissions=${ctx.selectedPairEmissions?.invoke() ?: "not-streamed"};" +
         "cache_checks=${cache?.cacheChecks ?: 0};cache_control_checks=${cache?.cacheControlChecks ?: 0};" +
         "cache_hits=${cache?.cacheHits ?: 0};cache_rows=${cache?.activeCacheRows ?: 0};" +
         "accepted_column_lookups=${cache?.acceptedColumnLookups ?: 0};" +
         "accepted_column_hits=${cache?.acceptedColumnHits ?: 0};accepted_column_replacements=${cache?.acceptedColumnReplacements ?: 0};" +
         "history_replay_log_entries=${cache?.replayLogEntries ?: 0};" +
-        "cache_disabled_rows=${cache?.disabledCacheRows ?: 0};cache_exceptions=${cache?.cachedExceptionCount ?: 0};$groups$epochInfo")
+        "cache_disabled_rows=${cache?.disabledCacheRows ?: 0};cache_exceptions=${cache?.cachedExceptionCount ?: 0};$groups$epochInfo$bulkInfo")
 }
 
 /** Stable for the integer graph IDs and named RSM states used by typed CS exports. */

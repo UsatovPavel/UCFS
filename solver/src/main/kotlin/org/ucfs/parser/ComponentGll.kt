@@ -44,9 +44,21 @@ object ComponentGll {
         }
         val parser = Gll.gllForPairs(start, input, ::emit)
         parser.ctx.querySources = sources
+        parser.ctx.selectedPairEmissions = { count }
         val preparationStart = System.nanoTime()
         val order = PositionSccOrder.prepare(input, sources)
-        if (order != null) installPositionEpochs(parser.ctx, order)
+        if (order != null) {
+            if (java.lang.Boolean.getBoolean("ucfs.gll.bulk-leaf-replay")) {
+                val rawBudget = System.getProperty("ucfs.gll.bulk-leaf-budget-bytes")
+                val maxBytes = if (rawBudget == null) 512L * 1024 * 1024 else
+                    rawBudget.toLongOrNull() ?: throw IllegalArgumentException("invalid bulk leaf budget bytes")
+                val rawDelta = System.getProperty("ucfs.gll.bulk-leaf-max-delta")
+                val maxDelta = if (rawDelta == null) 65536 else
+                    rawDelta.toIntOrNull() ?: throw IllegalArgumentException("invalid bulk leaf max delta")
+                parser.ctx.bulkLeafReplay = BulkLeafReplayState.create(order.ordinalDictionary(), maxBytes, maxDelta)
+            }
+            installPositionEpochs(parser.ctx, order)
+        }
         if (java.lang.Boolean.getBoolean("ucfs.gll.progress")) {
             System.err.println("#UCFS-GLL-position-scc: components=${order?.componentCount};largest=${order?.largestComponent};" +
                 "mode=${if (order == null) "streaming-ordinary" else "component-epochs"};shared-completion-logs=false;" +
@@ -54,6 +66,9 @@ object ComponentGll {
                 "preparation_ms=${(System.nanoTime() - preparationStart) / 1_000_000}")
         }
         parser.parse()
+        if (java.lang.Boolean.getBoolean("ucfs.gll.progress")) parser.ctx.bulkLeafReplay?.let {
+            System.err.println("#UCFS-GLL-bulk-leaf-summary: ${it.retentionSummary()}")
+        }
         val stats = parser.ctx.epochStats
         return Summary(count, parser.ctx.sppfStorage.internedNodeCount,
             if (order == null) "streaming-ordinary" else "component-epochs",

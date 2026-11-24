@@ -12,6 +12,7 @@ internal class PositionSccOrder<V> private constructor(
     val largestComponent: Int,
 ) {
     fun componentOf(vertex: V): Int = components[indices.getValue(vertex)]
+    internal fun ordinalDictionary(): Map<V, Int> = indices
 
     companion object {
         fun <V, L : ILabel> prepare(

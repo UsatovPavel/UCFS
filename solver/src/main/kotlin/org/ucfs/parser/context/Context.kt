@@ -9,6 +9,7 @@ import org.ucfs.rsm.symbol.ITerminal
 import org.ucfs.parser.DeferredReturnGroups
 import org.ucfs.parser.RecognitionCompletions
 import org.ucfs.parser.PositionEpochStats
+import org.ucfs.parser.BulkLeafReplayState
 import org.ucfs.rsm.RsmState
 import org.ucfs.rsm.RsmEdge
 import org.ucfs.rsm.symbol.Symbol
@@ -48,6 +49,9 @@ class Context<InputNodeType, LabelType : ILabel>(
     internal var querySources: Set<InputNodeType>? = null
     internal var finishPositionEpoch: (() -> Unit)? = null
     internal var epochStats: PositionEpochStats? = null
+    internal var bulkLeafReplay: BulkLeafReplayState<InputNodeType>? = null
+    // Existing selected sink count, read only when a retention record is emitted.
+    internal var selectedPairEmissions: (() -> Long)? = null
     internal var returnLookahead = false
     internal var returnTerminalStep = false
     internal var deferredReturns: DeferredReturnGroups<InputNodeType, LabelType>? = null
