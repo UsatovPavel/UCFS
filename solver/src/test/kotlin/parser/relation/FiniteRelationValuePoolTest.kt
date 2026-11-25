@@ -53,6 +53,30 @@ class FiniteRelationValuePoolTest {
         }
     }
 
+    private fun column(first: Int, count: Int): FiniteRelation = FiniteRelation.Builder().apply {
+        val target = tags(0)
+        repeat(count) { addRow(first + it, target) }
+    }.build()
+
+    @Test fun oneHugeSharedColumnBypassesTheCacheDespiteOnePayloadWord() {
+        val value = column(1, 65_537)
+        assertEquals(1L, value.payloadWords, "shared row bitmap must expose the metadata/payload distinction")
+        val pool = FiniteRelationValuePool()
+        assertSame(value, pool.intern(value))
+        assertEquals(65_537, value.pairs().count())
+        assertEquals(0, pool.snapshot().retainedEntries, "row metadata must have its own finite budget")
+    }
+
+    @Test fun rowMetadataBudgetCountsTheSumAcrossDifferentCachedRelations() {
+        val a = column(1, 32_769); val b = column(40_000, 32_769)
+        val pool = FiniteRelationValuePool()
+        assertSame(a, pool.intern(a)); assertSame(b, pool.intern(b))
+        assertEquals(1L, a.payloadWords); assertEquals(1L, b.payloadWords)
+        assertEquals(1, pool.snapshot().retainedEntries, "shared bitmap rows still consume one map entry each")
+        assertEquals(1L, pool.snapshot().bypassed)
+        assertEquals(32_769, b.pairs().count())
+    }
+
     @Test fun zeroLimitsDisableRetentionAndNegativeLimitsAreRejected() {
         assertFailsWith<IllegalArgumentException> { FiniteRelationValuePool(maxEntries = -1) }
         assertFailsWith<IllegalArgumentException> { FiniteRelationValuePool(maxPayloadWords = -1) }

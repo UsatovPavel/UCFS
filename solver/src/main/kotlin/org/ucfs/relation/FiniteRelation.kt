@@ -14,6 +14,8 @@ class FiniteRelation private constructor(diagonalSource: BitSet, rowSource: Map<
 
     /** Distinct owned bitmap backing words, excluding maps, headers and references. */
     val payloadWords: Long
+    /** Mixed-row map entries are metadata even when all targets share one bitmap. */
+    internal val storedRowCount: Int get() = rows.size
     val isEmpty: Boolean get() = diagonal.isEmpty && rows.isEmpty()
 
     init {
