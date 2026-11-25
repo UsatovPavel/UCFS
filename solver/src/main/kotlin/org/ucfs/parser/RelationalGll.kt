@@ -88,6 +88,7 @@ class RelationalGll<V> internal constructor(
         private val positionIds = HashMap<V, Int>()
         private val roots = HashSet<Invocation<V>>()
         private val descriptors = RelationalDescriptorStore(valuePool = valuePool)
+        private val continuations = RelationalContinuationCache()
         private val result = HashMap<Pair<V, V>, FiniteRelation>()
         private var processed = 0L
         private var transfers = 0L
@@ -106,8 +107,24 @@ class RelationalGll<V> internal constructor(
             if (proposed.isEmpty) return
             val stateId = controlIds.getOrPut(state) { controls.size.also { controls.add(state) } }
             val positionId = positionIds.getOrPut(position) { positions.size.also { positions.add(position) } }
+            // A nonfinal slot without NT edges must consume a terminal before accepting anything.
+            // This is a conservative shape test: exact tag correlations remain in the ordinary
+            // composition, and any NT/final state bypasses this rejection entirely.
+            if (!state.isFinal && state.nonterminalEdgesStorage.isEmpty() &&
+                !continuations.allows(stateId, positionId) { hasTerminalStep(state, position) }) return
             descriptors.offer(node.id, stateId, positionId, proposed)
         }
+
+        private fun hasTerminalStep(state: RsmState, position: V): Boolean =
+            state.terminalEdgesStorage.any { edge ->
+                var found = false
+                input.forEachMatching(position, edge.symbol as ITerminal) { to, transfer ->
+                    // Even an empty transfer must not conceal an invalid declared endpoint.
+                    validateTransfer(position, to, transfer)
+                    if (!transfer.isEmpty) found = true
+                }
+                found
+            }
 
         private fun seed(node: Invocation<V>, requested: BitSet) {
             val added = requested.clone() as BitSet
