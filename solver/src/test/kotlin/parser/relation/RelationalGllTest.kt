@@ -2,6 +2,8 @@ package parser.relation
 
 import org.junit.jupiter.api.Test
 import org.ucfs.input.FiniteDomainInput
+import org.ucfs.input.FiniteDomainTerminalSetInput
+import org.ucfs.input.FiniteDomainTerminalSetMatcher
 import org.ucfs.input.Edge
 import org.ucfs.input.IInputGraph
 import org.ucfs.input.ITerminalIndexedInputGraph
@@ -18,7 +20,7 @@ import kotlin.random.Random
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** Acceptance for a general RSM/GSS GLL backend, not a specialized Dyck solver. Not yet compiled. */
+/** General RSM/GSS relation recognition checked against the independent scalar-product GLL. */
 class RelationalGllTest {
     private fun tags(vararg values: Int) = BitSet().apply { values.forEach(::set) }
     private fun relation(vararg pairs: Pair<Int, Int>): FiniteRelation =
@@ -41,9 +43,36 @@ class RelationalGllTest {
     private fun root(start: RsmState): RsmState = box("root").also {
         it.addEdge(start.nonterminal, RsmState(it.nonterminal, isFinal = true))
     }
-    private fun solve(start: RsmState, graph: FiniteGraph, sources: Set<Int> = setOf(0)) =
-        Gll.gllWithRelations(root(start), graph, sources, graph.domains.indices.toSet()).parse()
+    private fun solve(start: RsmState, graph: FiniteGraph, sources: Set<Int> = setOf(0)):
+            Map<Pair<Int, Int>, Set<Pair<Int, Int>>> {
+        val expected = Gll.gllWithRelations(root(start), graph, sources, graph.domains.indices.toSet()).parse()
             .mapValues { it.value.pairs().toSet() }
+        val grouped = object : FiniteDomainTerminalSetInput<Int>, FiniteDomainInput<Int> by graph {
+            override fun newTerminalSetMatcher() = object : FiniteDomainTerminalSetMatcher<Int> {
+                val labels = linkedSetOf<ITerminal>()
+                override fun contains(terminal: ITerminal) = terminal in labels
+                override fun add(terminal: ITerminal) = labels.add(terminal)
+                override fun forEachMatching(vertex: Int, visit: (Int, FiniteRelation) -> Unit) {
+                    for (label in labels) graph.forEachMatching(vertex, label, visit)
+                }
+            }
+        }
+        val prefix = "ucfs.gll.relational.return-sets."
+        val configurations = listOf(emptyMap(), mapOf(prefix + "max-groups" to "0"),
+            mapOf(prefix + "max-groups" to "1", prefix + "max-labels" to "1", prefix + "max-weight-words" to "1"))
+        for (configuration in configurations) {
+            val old = configuration.mapValues { System.getProperty(it.key) }
+            try {
+                configuration.forEach { (k, v) -> System.setProperty(k, v) }
+                val actual = Gll.gllWithRelations(root(start), grouped, sources, graph.domains.indices.toSet()).parse()
+                    .mapValues { it.value.pairs().toSet() }
+                assertEquals(expected, actual, "grouped configuration $configuration")
+            } finally {
+                old.forEach { (k, v) -> if (v == null) System.clearProperty(k) else System.setProperty(k, v) }
+            }
+        }
+        return expected
+    }
 
     /** Independent representation expansion; the baseline parser is the real existing UCFS GLL. */
     private fun scalarProduct(start: RsmState, graph: FiniteGraph, sources: Set<Int> = setOf(0), indexed: Boolean = false):

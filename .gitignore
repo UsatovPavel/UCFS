@@ -33,3 +33,6 @@ bin/
 
 ### Large datasets ###
 /benchmarks/src/test/resources/java/correct/*
+
+# Kotlin compiler session cache
+.kotlin/

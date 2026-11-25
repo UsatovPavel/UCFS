@@ -2,6 +2,8 @@ package org.ucfs.parser
 
 import org.ucfs.input.FiniteDomainInput
 import org.ucfs.input.FiniteDomainTerminalIndex
+import org.ucfs.input.FiniteDomainTerminalSetInput
+import org.ucfs.input.FiniteDomainTerminalSetMatcher
 import org.ucfs.relation.FiniteRelation
 import org.ucfs.relation.FiniteRelationValuePool
 import org.ucfs.relation.RelationValuePoolStats
@@ -48,6 +50,9 @@ class RelationalGll<V> internal constructor(
     var relationValuePoolStats: RelationValuePoolStats = RelationValuePoolStats()
         private set
 
+    var returnGroupStats: RelationalReturnGroupStats = RelationalReturnGroupStats()
+        private set
+
     // RsmState is a data class whose equality excludes outgoing edges. Physical controls must
     // stay distinct even when names/flags/numId coincide; graph vertices retain normal equality.
     private class InvocationKey<V>(val entry: RsmState, val origin: V) {
@@ -69,7 +74,26 @@ class RelationalGll<V> internal constructor(
         val pops = HashMap<V, FiniteRelation>()
         var returnIndex: ReturnIndex<V>? = null
         var returnIndexDisabled = false
+        var groups: MutableMap<GroupKey<V>, ReturnGroup<V>>? = null
+        var overflow: MutableMap<OverflowKey<V>, FiniteRelation>? = null
     }
+    private class GroupKey<V>(val parent: Invocation<V>, val destination: RsmState, val weight: FiniteRelation) {
+        override fun equals(other: Any?): Boolean = other is GroupKey<*> &&
+            parent === other.parent && destination === other.destination && weight == other.weight
+        override fun hashCode(): Int = 31 * (31 * System.identityHashCode(parent) +
+            System.identityHashCode(destination)) + weight.hashCode()
+    }
+    private class ReturnGroup<V>(val key: GroupKey<V>, val matcher: FiniteDomainTerminalSetMatcher<V>)
+    private class OverflowKey<V>(val parent: Invocation<V>, val destination: RsmState, val terminal: ITerminal) {
+        override fun equals(other: Any?): Boolean = other is OverflowKey<*> &&
+            parent === other.parent && destination === other.destination && terminal == other.terminal
+        override fun hashCode(): Int = 31 * (31 * System.identityHashCode(parent) +
+            System.identityHashCode(destination)) + terminal.hashCode()
+    }
+    private class GroupHistory<V>(val child: Invocation<V>, val group: ReturnGroup<V>, val newGroup: Boolean) {
+        val labels = ArrayList<ITerminal>()
+    }
+    private class OverflowHistory<V>(val child: Invocation<V>, val key: OverflowKey<V>, val delta: FiniteRelation)
     private class ReturnIndex<V> {
         val terminals = HashMap<ITerminal, CallerKey<V>>()
         var fallback: CallerKey<V>? = null
@@ -82,6 +106,7 @@ class RelationalGll<V> internal constructor(
         } finally {
             stats = run.snapshotStats()
             relationValuePoolStats = run.snapshotValuePoolStats()
+            returnGroupStats = run.snapshotReturnGroupStats()
         }
     }
 
@@ -105,6 +130,25 @@ class RelationalGll<V> internal constructor(
         private var processed = 0L
         private var transfers = 0L
         private var joins = 0L
+        @Suppress("UNCHECKED_CAST")
+        private val setInput = (input as? FiniteDomainTerminalSetInput<V>)?.takeIf {
+            System.getProperty("ucfs.gll.relational.return-sets.enabled", "true").toBooleanStrict()
+        }
+        private fun limit(name: String, default: Long): Long {
+            if (setInput == null) return 0
+            val raw = System.getProperty("ucfs.gll.relational.return-sets.$name") ?: return default
+            return requireNotNull(raw.toLongOrNull()?.takeIf { it >= 0 }) { "invalid return-set limit $name: $raw" }
+        }
+        private val maxGroups = limit("max-groups", 65536)
+        private val maxLabels = limit("max-labels", Long.MAX_VALUE)
+        private val maxWeightWords = limit("max-weight-words", 1048576)
+        private val maxMatcherUnits = limit("max-matcher-units", 1048576)
+        private var groupCount = 0L
+        private var groupLabels = 0L
+        private var groupWeightWords = 0L
+        private var matcherStorageUnits = 0L
+        private var historySetQueries = 0L
+        private var freshSetQueries = 0L
         // Only auxiliary label heads are bounded; canonical caller facts are never discarded.
         private var returnIndexLabels = 0
         private val maxReturnIndexLabels = 262144
@@ -215,20 +259,145 @@ class RelationalGll<V> internal constructor(
         }
 
         private fun shift(node: Invocation<V>, edge: RsmEdge, position: V, delta: FiniteRelation) {
-            val terminal = edge.symbol as ITerminal
+            shiftTerminal(node, edge.destinationState, edge.symbol as ITerminal, position, delta)
+        }
+
+        private fun shiftTerminal(node: Invocation<V>, destination: RsmState, terminal: ITerminal,
+                                  position: V, delta: FiniteRelation) {
             // Matching may own one reusable cursor. Finish this enumeration before a successor
             // can trigger lookahead, for fused returns just as for ordinary terminal steps.
-            val deferred = if (needsTerminalStep(edge.destinationState))
+            val deferred = if (needsTerminalStep(destination))
                 ArrayList<Pair<V, FiniteRelation>>() else null
             input.forEachMatching(position, terminal) { to, transfer ->
                 transfers++
                 validateTransfer(position, to, transfer)
                 val proposed = delta.compose(transfer)
-                if (deferred == null) enqueue(node, edge.destinationState, to, proposed)
+                if (deferred == null) enqueue(node, destination, to, proposed)
                 else if (!proposed.isEmpty) deferred.add(to to proposed)
             }
             if (deferred != null) {
-                for ((to, proposed) in deferred) enqueue(node, edge.destinationState, to, proposed)
+                for ((to, proposed) in deferred) enqueue(node, destination, to, proposed)
+            }
+        }
+
+        private fun resumeSet(group: ReturnGroup<V>, end: V, suffix: FiniteRelation,
+                              matcher: FiniteDomainTerminalSetMatcher<V>, historical: Boolean) {
+            joins++
+            val proposed = group.key.weight.compose(suffix)
+            if (proposed.isEmpty) return
+            if (historical) historySetQueries++ else freshSetQueries++
+            val destination = group.key.destination
+            val deferred = if (needsTerminalStep(destination)) ArrayList<Pair<V, FiniteRelation>>() else null
+            matcher.forEachMatching(end) { to, transfer ->
+                transfers++
+                validateTransfer(end, to, transfer)
+                val value = proposed.compose(transfer)
+                if (deferred == null) enqueue(group.key.parent, destination, to, value)
+                else if (!value.isEmpty) deferred.add(to to value)
+            }
+            if (deferred != null)
+                for ((to, value) in deferred) enqueue(group.key.parent, destination, to, value)
+        }
+
+        private fun resumeOverflow(key: OverflowKey<V>, end: V, prefix: FiniteRelation, suffix: FiniteRelation) {
+            joins++
+            val proposed = prefix.compose(suffix)
+            if (!proposed.isEmpty) shiftTerminal(key.parent, key.destination, key.terminal, end, proposed)
+        }
+
+        private fun createBatch(parent: Invocation<V>, edges: List<RsmEdge>, position: V, proposed: FiniteRelation) {
+            if (edges.isEmpty()) return
+            val provider = setInput
+            if (provider == null) {
+                for (edge in edges) create(parent, edge.destinationState,
+                    (edge.symbol as Nonterminal).startState, position, proposed)
+                return
+            }
+            val children = IdentityHashMap<RsmState, Invocation<V>>()
+            val seedOrder = ArrayList<Invocation<V>>()
+            var histories: IdentityHashMap<ReturnGroup<V>, GroupHistory<V>>? = null
+            var overflowHistories: ArrayList<OverflowHistory<V>>? = null
+            for (edge in edges) {
+                val entry = (edge.symbol as Nonterminal).startState
+                val child = children.getOrPut(entry) {
+                    invocation(entry, position).also { seedOrder.add(it) }
+                }
+                val terminal = mandatoryTerminal(edge.destinationState)
+                if (terminal == null) {
+                    create(parent, edge.destinationState, entry, position, proposed, seedNow = false)
+                    continue
+                }
+                val destination = edge.destinationState.terminalEdgesStorage.single().destinationState
+                val key = GroupKey(parent, destination, proposed)
+                var group = child.groups?.get(key)
+                if (group != null && group.matcher.contains(terminal)) continue
+                var newGroup = false
+                var admitted = false
+                if (groupLabels < maxLabels && (group != null ||
+                        (groupCount < maxGroups && proposed.payloadWords <= maxWeightWords - groupWeightWords))) {
+                    val matcher = group?.matcher ?: provider.newTerminalSetMatcher()
+                    val cost = matcher.additionalStorageUnits(terminal)
+                    require(cost >= 0) { "negative requested-set admission cost" }
+                    if (cost <= maxMatcherUnits - matcherStorageUnits && matcher.add(terminal)) {
+                        if (group == null) {
+                            group = ReturnGroup(GroupKey(parent, destination, retain(proposed)), matcher)
+                            (child.groups ?: HashMap<GroupKey<V>, ReturnGroup<V>>().also { child.groups = it })[group.key] = group
+                            groupCount++
+                            groupWeightWords += proposed.payloadWords
+                            newGroup = true
+                        }
+                        groupLabels++
+                        matcherStorageUnits += cost
+                        admitted = true
+                    }
+                }
+                if (admitted) {
+                    if (child.pops.isNotEmpty()) {
+                        val accepted = checkNotNull(group)
+                        val pending = histories ?: IdentityHashMap<ReturnGroup<V>, GroupHistory<V>>().also { histories = it }
+                        pending.getOrPut(accepted) { GroupHistory(child, accepted, newGroup) }.labels.add(terminal)
+                    }
+                } else {
+                    // An admission refusal never clears authoritative groups or omits this contribution.
+                    val overflowKey = OverflowKey(parent, destination, terminal)
+                    val old = child.overflow?.get(overflowKey) ?: FiniteRelation.EMPTY
+                    val delta = proposed.minus(old)
+                    if (!delta.isEmpty) {
+                        (child.overflow ?: HashMap<OverflowKey<V>, FiniteRelation>().also { child.overflow = it })[overflowKey] =
+                            retain(old.union(delta))
+                        if (child.pops.isNotEmpty()) {
+                            val pending = overflowHistories ?: ArrayList<OverflowHistory<V>>().also { overflowHistories = it }
+                            pending.add(OverflowHistory(child, overflowKey, delta))
+                        }
+                    }
+                }
+            }
+            // Registration is complete before any replay. Only labels added in this batch consume old pops.
+            histories?.values?.forEach { history ->
+                if (history.newGroup) {
+                    for ((end, popped) in history.child.pops)
+                        resumeSet(history.group, end, popped, history.group.matcher, true)
+                } else {
+                    val deltaMatcher = provider.newTerminalSetMatcher()
+                    val declined = ArrayList<ITerminal>()
+                    var accepted = false
+                    for (terminal in history.labels) {
+                        if (deltaMatcher.add(terminal)) accepted = true else declined.add(terminal)
+                    }
+                    for ((end, popped) in history.child.pops) {
+                        if (accepted) resumeSet(history.group, end, popped, deltaMatcher, true)
+                        for (terminal in declined) resumeOverflow(OverflowKey(history.group.key.parent,
+                            history.group.key.destination, terminal), end, history.group.key.weight, popped)
+                    }
+                }
+            }
+            overflowHistories?.forEach { history ->
+                for ((end, popped) in history.child.pops) resumeOverflow(history.key, end, history.delta, popped)
+            }
+            // Seed even on overflow or already-covered contributions; a child can acquire entry tags late.
+            if (children.isNotEmpty()) {
+                val requested = proposed.range()
+                for (child in seedOrder) seed(child, requested)
             }
         }
 
@@ -255,7 +424,7 @@ class RelationalGll<V> internal constructor(
         }
 
         private fun create(parent: Invocation<V>, returnState: RsmState, entry: RsmState,
-                           position: V, proposed: FiniteRelation) {
+                           position: V, proposed: FiniteRelation, seedNow: Boolean = true) {
             val child = invocation(entry, position)
             val key = CallerKey(parent, returnState)
             val caller = child.callers[key] ?: key
@@ -270,7 +439,7 @@ class RelationalGll<V> internal constructor(
             // A caller arriving after a pop must consume every old completion too.
             for ((end, popped) in child.pops) resume(caller, end, delta, popped)
             // The structural child can already exist, yet acquire new entry tags later.
-            seed(child, delta.range())
+            if (seedNow) seed(child, delta.range())
         }
 
         private fun pop(node: Invocation<V>, end: V, proposed: FiniteRelation) {
@@ -294,6 +463,8 @@ class RelationalGll<V> internal constructor(
                     }
                 }
             }
+            node.groups?.values?.forEach { group -> resumeSet(group, end, delta, group.matcher, false) }
+            node.overflow?.forEach { (key, prefix) -> resumeOverflow(key, end, prefix, delta) }
         }
 
         private fun validateTransfer(from: V, to: V, transfer: FiniteRelation) {
@@ -324,10 +495,7 @@ class RelationalGll<V> internal constructor(
                 for (edge in terminalEdges(state, position)) {
                     shift(node, edge, position, delta)
                 }
-                for (edge in state.nonterminalEdgesStorage) {
-                    val child = edge.symbol as Nonterminal
-                    create(node, edge.destinationState, child.startState, position, delta)
-                }
+                createBatch(node, state.nonterminalEdgesStorage, position, delta)
             }
             return result
         }
@@ -336,11 +504,20 @@ class RelationalGll<V> internal constructor(
             gssNodes = invocations.size,
             descriptorKeys = descriptors.size,
             processedDeltas = processed,
-            callerEdges = invocations.values.sumOf { it.callers.size.toLong() },
+            callerEdges = invocations.values.sumOf { it.callers.size.toLong() +
+                (it.groups?.size ?: 0) + (it.overflow?.size ?: 0) },
             completionKeys = invocations.values.sumOf { it.pops.size.toLong() },
             terminalTransfers = transfers,
             returnJoins = joins,
             maxQueueSize = descriptors.maxPendingCount,
+        )
+
+        fun snapshotReturnGroupStats(): RelationalReturnGroupStats = RelationalReturnGroupStats(
+            groups = groupCount, labelMemberships = groupLabels, weightPayloadWords = groupWeightWords,
+            matcherStorageUnits = matcherStorageUnits,
+            overflowRecords = invocations.values.sumOf { it.overflow?.size?.toLong() ?: 0 },
+            regularCallerRecords = invocations.values.sumOf { it.callers.size.toLong() },
+            historySetQueries = historySetQueries, freshSetQueries = freshSetQueries,
         )
     }
 }
