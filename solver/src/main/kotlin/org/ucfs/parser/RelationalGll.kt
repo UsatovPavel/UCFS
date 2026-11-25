@@ -287,16 +287,18 @@ class RelationalGll<V> internal constructor(
             if (proposed.isEmpty) return
             if (historical) historySetQueries++ else freshSetQueries++
             val destination = group.key.destination
-            val deferred = if (needsTerminalStep(destination)) ArrayList<Pair<V, FiniteRelation>>() else null
+            // Even validation can consult input.domain for a first-seen endpoint. Keep raw
+            // transfers, including EMPTY ones, until the provider's set cursor has closed.
+            val deferred = ArrayList<Pair<V, FiniteRelation>>()
             matcher.forEachMatching(end) { to, transfer ->
                 transfers++
+                deferred.add(to to transfer)
+            }
+            for ((to, transfer) in deferred) {
                 validateTransfer(end, to, transfer)
                 val value = proposed.compose(transfer)
-                if (deferred == null) enqueue(group.key.parent, destination, to, value)
-                else if (!value.isEmpty) deferred.add(to to value)
+                enqueue(group.key.parent, destination, to, value)
             }
-            if (deferred != null)
-                for ((to, value) in deferred) enqueue(group.key.parent, destination, to, value)
         }
 
         private fun resumeOverflow(key: OverflowKey<V>, end: V, prefix: FiniteRelation, suffix: FiniteRelation) {

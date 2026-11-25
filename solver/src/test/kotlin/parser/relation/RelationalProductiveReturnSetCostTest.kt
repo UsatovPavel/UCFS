@@ -14,7 +14,7 @@ import java.util.BitSet
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** PREPARED ONLY: no compile, actual GLL resource RED or production admission yet. */
+/** All productive return labels must share lookup work while retaining the literal answers. */
 class RelationalProductiveReturnSetCostTest {
     // Break caught: all128 return labels exist; a negative-label index alone cannot fold4096lookups.
     @Test fun allProductiveMandatoryReturnsUseExactTransferUnionPerCompletion() {

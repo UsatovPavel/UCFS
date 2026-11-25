@@ -27,6 +27,8 @@ class RelationalReturnSetBoundaryTest {
         var factories = 0
         var initialVisits = 0
         var busy = false
+        var setBusy = false
+        var guardSetDomain = false
         var onAdd: (ITerminal) -> Boolean = { true }
         var onStorageCost: (ITerminal) -> Long = { 1 }
         var onQuery: () -> Unit = {}
@@ -35,6 +37,7 @@ class RelationalReturnSetBoundaryTest {
             arcs.getOrPut(from to Term(label)) { arrayListOf() }.add(to to value)
         }
         override fun domain(vertex: Int): BitSet {
+            check(!guardSetDomain || !setBusy) { "domain queried while set cursor is open" }
             require(vertex in vertices) { "undeclared endpoint $vertex" }
             return BitSet().apply { set(0, 3) }
         }
@@ -67,6 +70,8 @@ class RelationalReturnSetBoundaryTest {
                     union++
                     requested.add(labels.toSet())
                     cursor {
+                        setBusy = true
+                        try {
                         onQuery()
                         val transfers = linkedMapOf<Int, FiniteRelation>()
                         for (label in labels) {
@@ -76,6 +81,7 @@ class RelationalReturnSetBoundaryTest {
                                 transfers[to] = (transfers[to] ?: FiniteRelation.EMPTY).union(transfer)
                         }
                         transfers.forEach { (to, value) -> visit(to, value) }
+                        } finally { setBusy = false }
                     }
                 }
             }
@@ -206,6 +212,21 @@ class RelationalReturnSetBoundaryTest {
         val input = Input(setOf(0, 1, 2, 3))
         assertEquals(mapOf((0 to 3) to diagonal), parse(basic(input, true), input, setOf(3)))
         assertTrue(input.union > 0, "set cursor path was not reached")
+    }
+
+    // A fresh endpoint forces domain validation to consult the input rather than its cache.
+    @Test fun setCursorClosesBeforeValidatingAFreshEndpoint() {
+        val input = Input(setOf(0, 1, 2)).apply { guardSetDomain = true }
+        assertEquals(mapOf((0 to 2) to diagonal), parse(basic(input), input, setOf(2)))
+        assertTrue(input.union > 0)
+    }
+
+    @Test fun freshEmptyEndpointsAreValidatedAfterTheSetCursorCloses() {
+        val input = Input(setOf(0, 1, 2)).apply { guardSetDomain = true }
+        val start = basic(input)
+        input.arc(1, "a", 99, FiniteRelation.EMPTY)
+        assertFailsWith<IllegalArgumentException> { parse(start, input, setOf(2)) }
+        assertTrue(input.union > 0)
     }
 
     @Test fun physicallyDifferentEqualDestinationsStaySeparate() {
