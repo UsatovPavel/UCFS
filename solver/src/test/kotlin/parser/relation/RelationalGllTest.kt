@@ -2,6 +2,9 @@ package parser.relation
 
 import org.junit.jupiter.api.Test
 import org.ucfs.input.FiniteDomainInput
+import org.ucfs.input.Edge
+import org.ucfs.input.IInputGraph
+import org.ucfs.input.ITerminalIndexedInputGraph
 import org.ucfs.input.InputGraph
 import org.ucfs.input.TerminalInputLabel
 import org.ucfs.parser.Gll
@@ -43,7 +46,7 @@ class RelationalGllTest {
             .mapValues { it.value.pairs().toSet() }
 
     /** Independent representation expansion; the baseline parser is the real existing UCFS GLL. */
-    private fun scalarProduct(start: RsmState, graph: FiniteGraph, sources: Set<Int> = setOf(0)):
+    private fun scalarProduct(start: RsmState, graph: FiniteGraph, sources: Set<Int> = setOf(0), indexed: Boolean = false):
             Map<Pair<Int, Int>, Set<Pair<Int, Int>>> {
         val product = InputGraph<Pair<Int, Int>, TerminalInputLabel>()
         for ((vertex, domain) in graph.domains.withIndex()) {
@@ -58,7 +61,14 @@ class RelationalGllTest {
             if (graph.domains[arc.from][from] && graph.domains[arc.to][to])
                 product.addEdge(arc.from to from, TerminalInputLabel(arc.terminal), arc.to to to)
         }
-        val actual = Gll.gll(root(start), product, reachabilityOnly = true).parse()
+        val input: IInputGraph<Pair<Int, Int>, TerminalInputLabel> = if (!indexed) product else
+            object : ITerminalIndexedInputGraph<Pair<Int, Int>, TerminalInputLabel>,
+                IInputGraph<Pair<Int, Int>, TerminalInputLabel> by product {
+                override fun getEdgesMatching(from: Pair<Int, Int>, terminal: ITerminal):
+                        List<Edge<Pair<Int, Int>, TerminalInputLabel>> =
+                    product.getEdges(from).filter { it.label.terminal == terminal }
+            }
+        val actual = Gll.gll(root(start), input, reachabilityOnly = true).parse()
         val result = HashMap<Pair<Int, Int>, MutableSet<Pair<Int, Int>>>()
         for (answer in actual) {
             val range = answer.inputRange!!
@@ -66,6 +76,69 @@ class RelationalGllTest {
                 .add(range.from.second to range.to.second)
         }
         return result
+    }
+
+    private fun collisionInput() = FiniteGraph(List(4) { tags(0, 1) }, listOf(
+        Arc(0, Term("a"), 1, relation(0 to 0)), Arc(0, Term("b"), 1, relation(1 to 1)),
+        Arc(1, Term("c"), 2, relation(0 to 0, 1 to 1)),
+        Arc(1, Term("d"), 3, relation(0 to 0, 1 to 1))))
+
+    private fun assertCollisionAnswers(start: RsmState) {
+        val expected = mapOf((0 to 2) to setOf(0 to 0), (0 to 3) to setOf(1 to 1))
+        assertEquals(expected, scalarProduct(start, collisionInput()))
+        assertEquals(expected, solve(start, collisionInput()))
+    }
+
+    @Test fun valueEqualPhysicalDescriptorSlotsKeepTheirOwnTaggedContinuations() {
+        val start = box("collision-descriptor")
+        val p = RsmState(start.nonterminal, numId = 77)
+        val q = RsmState(start.nonterminal, numId = 77)
+        assertEquals(p, q); assertTrue(p !== q)
+        start.addEdge(Term("a"), p); start.addEdge(Term("b"), q)
+        val c = box("C"); c.addEdge(Term("c"), RsmState(c.nonterminal, isFinal = true))
+        val d = box("D"); d.addEdge(Term("d"), RsmState(d.nonterminal, isFinal = true))
+        val end = RsmState(start.nonterminal, isFinal = true)
+        p.addEdge(c.nonterminal, end); q.addEdge(d.nonterminal, end)
+        assertCollisionAnswers(start)
+    }
+
+    @Test fun valueEqualPhysicalCallerReturnSlotsKeepTheirOwnTaggedContinuations() {
+        val start = box("collision-callers")
+        val p = RsmState(start.nonterminal); val q = RsmState(start.nonterminal)
+        start.addEdge(Term("a"), p); start.addEdge(Term("b"), q)
+        val left = RsmState(start.nonterminal, numId = 77)
+        val right = RsmState(start.nonterminal, numId = 77)
+        assertEquals(left, right); assertTrue(left !== right)
+        val child = box("nullable-child", nullable = true)
+        p.addEdge(child.nonterminal, left); q.addEdge(child.nonterminal, right)
+        val end = RsmState(start.nonterminal, isFinal = true)
+        left.addEdge(Term("c"), end); right.addEdge(Term("d"), end)
+        assertCollisionAnswers(start)
+    }
+
+    @Test fun valueEqualPhysicalInvocationEntriesKeepTheirOwnTaggedBodies() {
+        val start = box("collision-invocations")
+        val p = RsmState(start.nonterminal); val q = RsmState(start.nonterminal)
+        start.addEdge(Term("a"), p); start.addEdge(Term("b"), q)
+        val left = box("same-name"); val right = box("same-name")
+        assertEquals(left, right); assertTrue(left !== right)
+        left.addEdge(Term("c"), RsmState(left.nonterminal, isFinal = true))
+        right.addEdge(Term("d"), RsmState(right.nonterminal, isFinal = true))
+        val end = RsmState(start.nonterminal, isFinal = true)
+        p.addEdge(left.nonterminal, end); q.addEdge(right.nonterminal, end)
+        assertCollisionAnswers(start)
+    }
+
+    @Test fun duplicateTerminalAlternativesRequireTheIndexedScalarOracle() {
+        val start = box("nondeterministic")
+        start.addEdge(Term("n"), RsmState(start.nonterminal))
+        start.addEdge(Term("n"), RsmState(start.nonterminal, isFinal = true))
+        val graph = FiniteGraph(List(2) { tags(0) }, listOf(Arc(0, Term("n"), 1, relation(0 to 0))))
+        val expected = mapOf((0 to 1) to setOf(0 to 0))
+        // Legacy ordinary lookup intentionally chooses the first transition; indexed explores all.
+        assertEquals(emptyMap(), scalarProduct(start, graph))
+        assertEquals(expected, scalarProduct(start, graph, indexed = true))
+        assertEquals(expected, solve(start, graph))
     }
 
     @Test fun terminalCompositionDoesNotForgetWhichEntryTagLedToTheCurrentTag() {

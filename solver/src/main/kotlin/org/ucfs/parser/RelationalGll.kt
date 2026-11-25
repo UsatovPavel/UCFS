@@ -40,16 +40,29 @@ class RelationalGll<V> internal constructor(
     var stats: RelationalGllStats = RelationalGllStats()
         private set
 
-    private data class InvocationKey<V>(val entry: RsmState, val origin: V)
-    private data class CallerKey<V>(val parent: Invocation<V>, val returnState: RsmState)
+    // RsmState is a data class whose equality excludes outgoing edges. Physical controls must
+    // stay distinct even when names/flags/numId coincide; graph vertices retain normal equality.
+    private class InvocationKey<V>(val entry: RsmState, val origin: V) {
+        override fun equals(other: Any?): Boolean = other is InvocationKey<*> &&
+            entry === other.entry && origin == other.origin
+        override fun hashCode(): Int = 31 * System.identityHashCode(entry) + origin.hashCode()
+    }
+    private class CallerKey<V>(val parent: Invocation<V>, val returnState: RsmState) {
+        override fun equals(other: Any?): Boolean = other is CallerKey<*> &&
+            parent === other.parent && returnState === other.returnState
+        override fun hashCode(): Int = 31 * System.identityHashCode(parent) + System.identityHashCode(returnState)
+    }
     private class Invocation<V>(val entry: RsmState, val origin: V) {
         val seededTags = BitSet()
         val callers = HashMap<CallerKey<V>, FiniteRelation>()
         val pops = HashMap<V, FiniteRelation>()
     }
-    private data class DescriptorKey<V>(
-        val invocation: Invocation<V>, val state: RsmState, val position: V,
-    )
+    private class DescriptorKey<V>(val invocation: Invocation<V>, val state: RsmState, val position: V) {
+        override fun equals(other: Any?): Boolean = other is DescriptorKey<*> &&
+            invocation === other.invocation && state === other.state && position == other.position
+        override fun hashCode(): Int =
+            (31 * System.identityHashCode(invocation) + System.identityHashCode(state)) * 31 + position.hashCode()
+    }
 
     fun parse(): Map<Pair<V, V>, FiniteRelation> {
         val run = Run()
