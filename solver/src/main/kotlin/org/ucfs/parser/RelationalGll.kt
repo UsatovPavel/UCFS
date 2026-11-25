@@ -7,9 +7,9 @@ import org.ucfs.relation.RelationValuePoolStats
 import org.ucfs.rsm.RsmState
 import org.ucfs.rsm.symbol.ITerminal
 import org.ucfs.rsm.symbol.Nonterminal
-import java.util.ArrayDeque
 import java.util.BitSet
 import java.util.Collections
+import java.util.IdentityHashMap
 
 /** Actual structural counts; a relation may still contain quadratically many domain pairs. */
 data class RelationalGllStats(
@@ -58,16 +58,10 @@ class RelationalGll<V> internal constructor(
             parent === other.parent && returnState === other.returnState
         override fun hashCode(): Int = 31 * System.identityHashCode(parent) + System.identityHashCode(returnState)
     }
-    private class Invocation<V>(val entry: RsmState, val origin: V) {
+    private class Invocation<V>(val entry: RsmState, val origin: V, val id: Int) {
         val seededTags = BitSet()
         val callers = HashMap<CallerKey<V>, FiniteRelation>()
         val pops = HashMap<V, FiniteRelation>()
-    }
-    private class DescriptorKey<V>(val invocation: Invocation<V>, val state: RsmState, val position: V) {
-        override fun equals(other: Any?): Boolean = other is DescriptorKey<*> &&
-            invocation === other.invocation && state === other.state && position == other.position
-        override fun hashCode(): Int =
-            (31 * System.identityHashCode(invocation) + System.identityHashCode(state)) * 31 + position.hashCode()
     }
 
     fun parse(): Map<Pair<V, V>, FiniteRelation> {
@@ -87,36 +81,32 @@ class RelationalGll<V> internal constructor(
 
         private val domains = HashMap<V, BitSet>()
         private val invocations = HashMap<InvocationKey<V>, Invocation<V>>()
+        private val invocationList = ArrayList<Invocation<V>>()
+        private val controls = ArrayList<RsmState>()
+        private val controlIds = IdentityHashMap<RsmState, Int>()
+        private val positions = ArrayList<V>()
+        private val positionIds = HashMap<V, Int>()
         private val roots = HashSet<Invocation<V>>()
-        private val known = HashMap<DescriptorKey<V>, FiniteRelation>()
-        private val pending = HashMap<DescriptorKey<V>, FiniteRelation>()
-        private val queue = ArrayDeque<DescriptorKey<V>>()
+        private val descriptors = RelationalDescriptorStore(valuePool = valuePool)
         private val result = HashMap<Pair<V, V>, FiniteRelation>()
         private var processed = 0L
         private var transfers = 0L
         private var joins = 0L
-        private var maxQueued = 0
 
         private fun domain(vertex: V): BitSet = domains.getOrPut(vertex) {
             input.domain(vertex).clone() as BitSet
         }
 
         private fun invocation(entry: RsmState, origin: V): Invocation<V> =
-            invocations.getOrPut(InvocationKey(entry, origin)) { Invocation(entry, origin) }
+            invocations.getOrPut(InvocationKey(entry, origin)) {
+                Invocation(entry, origin, invocationList.size).also { invocationList.add(it) }
+            }
 
-        private fun enqueue(key: DescriptorKey<V>, proposed: FiniteRelation) {
+        private fun enqueue(node: Invocation<V>, state: RsmState, position: V, proposed: FiniteRelation) {
             if (proposed.isEmpty) return
-            val previous = known[key] ?: FiniteRelation.EMPTY
-            val novel = proposed.minus(previous)
-            if (novel.isEmpty) return
-            val delta = retain(novel)
-            known[key] = retain(previous.union(delta))
-            val waiting = pending[key]
-            if (waiting == null) {
-                pending[key] = delta
-                queue.addLast(key)
-                maxQueued = maxOf(maxQueued, queue.size)
-            } else pending[key] = retain(waiting.union(delta))
+            val stateId = controlIds.getOrPut(state) { controls.size.also { controls.add(state) } }
+            val positionId = positionIds.getOrPut(position) { positions.size.also { positions.add(position) } }
+            descriptors.offer(node.id, stateId, positionId, proposed)
         }
 
         private fun seed(node: Invocation<V>, requested: BitSet) {
@@ -125,12 +115,12 @@ class RelationalGll<V> internal constructor(
             added.andNot(node.seededTags)
             if (added.isEmpty) return
             node.seededTags.or(added)
-            enqueue(DescriptorKey(node, node.entry, node.origin), FiniteRelation.identity(added))
+            enqueue(node, node.entry, node.origin, FiniteRelation.identity(added))
         }
 
         private fun resume(caller: CallerKey<V>, end: V, prefix: FiniteRelation, suffix: FiniteRelation) {
             joins++
-            enqueue(DescriptorKey(caller.parent, caller.returnState, end), prefix.compose(suffix))
+            enqueue(caller.parent, caller.returnState, end, prefix.compose(suffix))
         }
 
         private fun create(parent: Invocation<V>, returnState: RsmState, entry: RsmState,
@@ -175,24 +165,27 @@ class RelationalGll<V> internal constructor(
                 roots.add(root)
                 seed(root, tags)
             }
-            while (!queue.isEmpty()) {
-                val key = queue.removeFirst()
-                val delta = checkNotNull(pending.remove(key))
+            while (true) {
+                val fact = descriptors.poll() ?: break
+                val node = invocationList[fact.invocation]
+                val state = controls[fact.state]
+                val position = positions[fact.position]
+                val delta = fact.relation
                 processed++
-                if (key.state.isFinal) pop(key.invocation, key.position, delta)
+                if (state.isFinal) pop(node, position, delta)
                 // Final states may also have outgoing transitions, including nullable cycles.
-                for (edge in key.state.terminalEdgesStorage) {
+                for (edge in state.terminalEdgesStorage) {
                     val terminal = edge.symbol as ITerminal
-                    input.forEachMatching(key.position, terminal) { to, transfer ->
+                    input.forEachMatching(position, terminal) { to, transfer ->
                         transfers++
-                        validateTransfer(key.position, to, transfer)
-                        enqueue(DescriptorKey(key.invocation, edge.destinationState, to),
+                        validateTransfer(position, to, transfer)
+                        enqueue(node, edge.destinationState, to,
                             delta.compose(transfer))
                     }
                 }
-                for (edge in key.state.nonterminalEdgesStorage) {
+                for (edge in state.nonterminalEdgesStorage) {
                     val child = edge.symbol as Nonterminal
-                    create(key.invocation, edge.destinationState, child.startState, key.position, delta)
+                    create(node, edge.destinationState, child.startState, position, delta)
                 }
             }
             return result
@@ -200,13 +193,13 @@ class RelationalGll<V> internal constructor(
 
         fun snapshotStats(): RelationalGllStats = RelationalGllStats(
             gssNodes = invocations.size,
-            descriptorKeys = known.size,
+            descriptorKeys = descriptors.size,
             processedDeltas = processed,
             callerEdges = invocations.values.sumOf { it.callers.size.toLong() },
             completionKeys = invocations.values.sumOf { it.pops.size.toLong() },
             terminalTransfers = transfers,
             returnJoins = joins,
-            maxQueueSize = maxQueued,
+            maxQueueSize = descriptors.maxPendingCount,
         )
     }
 }
