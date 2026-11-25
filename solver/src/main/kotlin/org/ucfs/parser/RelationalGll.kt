@@ -1,9 +1,11 @@
 package org.ucfs.parser
 
 import org.ucfs.input.FiniteDomainInput
+import org.ucfs.input.FiniteDomainTerminalIndex
 import org.ucfs.relation.FiniteRelation
 import org.ucfs.relation.FiniteRelationValuePool
 import org.ucfs.relation.RelationValuePoolStats
+import org.ucfs.rsm.RsmEdge
 import org.ucfs.rsm.RsmState
 import org.ucfs.rsm.symbol.ITerminal
 import org.ucfs.rsm.symbol.Nonterminal
@@ -84,6 +86,7 @@ class RelationalGll<V> internal constructor(
         private val invocationList = ArrayList<Invocation<V>>()
         private val controls = ArrayList<RsmState>()
         private val controlIds = IdentityHashMap<RsmState, Int>()
+        private val terminalIndexes = IdentityHashMap<RsmState, Map<ITerminal, List<RsmEdge>>>()
         private val positions = ArrayList<V>()
         private val positionIds = HashMap<V, Int>()
         private val roots = HashSet<Invocation<V>>()
@@ -140,7 +143,55 @@ class RelationalGll<V> internal constructor(
 
         private fun resume(caller: CallerKey<V>, end: V, prefix: FiniteRelation, suffix: FiniteRelation) {
             joins++
-            enqueue(caller.parent, caller.returnState, end, prefix.compose(suffix))
+            val proposed = prefix.compose(suffix)
+            if (proposed.isEmpty) return
+            val state = caller.returnState
+            if (!state.isFinal && state.nonterminalEdgesStorage.isEmpty() &&
+                state.terminalEdgesStorage.size == 1) {
+                // This slot can only consume its one terminal. Deliver its successor directly;
+                // accepting/NT slots still require ordinary worklist processing.
+                shift(caller.parent, state.terminalEdgesStorage.single(), end, proposed)
+            } else enqueue(caller.parent, state, end, proposed)
+        }
+
+        private fun shift(node: Invocation<V>, edge: RsmEdge, position: V, delta: FiniteRelation) {
+            val terminal = edge.symbol as ITerminal
+            // Matching may own one reusable cursor. Finish this enumeration before a successor
+            // can trigger lookahead, for fused returns just as for ordinary terminal steps.
+            val deferred = if (needsTerminalStep(edge.destinationState))
+                ArrayList<Pair<V, FiniteRelation>>() else null
+            input.forEachMatching(position, terminal) { to, transfer ->
+                transfers++
+                validateTransfer(position, to, transfer)
+                val proposed = delta.compose(transfer)
+                if (deferred == null) enqueue(node, edge.destinationState, to, proposed)
+                else if (!proposed.isEmpty) deferred.add(to to proposed)
+            }
+            if (deferred != null) {
+                for ((to, proposed) in deferred) enqueue(node, edge.destinationState, to, proposed)
+            }
+        }
+
+        private fun terminalEdges(state: RsmState, position: V): List<RsmEdge> {
+            val ordinary = state.terminalEdgesStorage
+            if (ordinary.size < 2) return ordinary
+            @Suppress("UNCHECKED_CAST")
+            val indexed = input as? FiniteDomainTerminalIndex<V> ?: return ordinary
+            if (!indexed.preferTerminalEnumeration(position, ordinary.size)) return ordinary
+            val byTerminal = terminalIndexes.getOrPut(state) {
+                val index = HashMap<ITerminal, MutableList<RsmEdge>>()
+                // Keep every physical destination, even when data-class equality coincides.
+                for (edge in ordinary)
+                    index.getOrPut(edge.symbol as ITerminal) { ArrayList() }.add(edge)
+                index
+            }
+            val matching = ArrayList<RsmEdge>()
+            indexed.forEachTerminal(position) { terminal ->
+                byTerminal[terminal]?.let { matching.addAll(it) }
+            }
+            // The input may use one cursor for candidates and exact transfers. Only after the
+            // candidate enumeration returns may execute call shift/forEachMatching.
+            return matching
         }
 
         private fun create(parent: Invocation<V>, returnState: RsmState, entry: RsmState,
@@ -194,24 +245,8 @@ class RelationalGll<V> internal constructor(
                 processed++
                 if (state.isFinal) pop(node, position, delta)
                 // Final states may also have outgoing transitions, including nullable cycles.
-                for (edge in state.terminalEdgesStorage) {
-                    val terminal = edge.symbol as ITerminal
-                    // A stable input may own one reusable matching cursor. Only successors that
-                    // can probe the input again need staging, scoped to this one enumeration.
-                    // Final/NT destinations retain the ordinary streaming path.
-                    val deferred = if (needsTerminalStep(edge.destinationState))
-                        ArrayList<Pair<V, FiniteRelation>>() else null
-                    input.forEachMatching(position, terminal) { to, transfer ->
-                        transfers++
-                        validateTransfer(position, to, transfer)
-                        val proposed = delta.compose(transfer)
-                        if (deferred == null) enqueue(node, edge.destinationState, to, proposed)
-                        else if (!proposed.isEmpty) deferred.add(to to proposed)
-                    }
-                    if (deferred != null) {
-                        for ((to, proposed) in deferred)
-                            enqueue(node, edge.destinationState, to, proposed)
-                    }
+                for (edge in terminalEdges(state, position)) {
+                    shift(node, edge, position, delta)
                 }
                 for (edge in state.nonterminalEdgesStorage) {
                     val child = edge.symbol as Nonterminal

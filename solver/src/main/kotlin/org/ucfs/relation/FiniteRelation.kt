@@ -122,6 +122,10 @@ class FiniteRelation private constructor(diagonalSource: BitSet, rowSource: Map<
     /** Relational composition: this(entry, middle) followed by other(middle, exit). */
     fun compose(other: FiniteRelation): FiniteRelation {
         if (isEmpty || other.isEmpty) return EMPTY
+        // Restricted identities are units only when they cover the actual correlated endpoints.
+        // Keep an existing immutable value rather than constructing it again for the value pool.
+        if (rows.isEmpty() && other.sourcesWithin(diagonal)) return other
+        if (other.rows.isEmpty() && targetsWithin(other.diagonal)) return this
         val result = Builder()
         result.addDiagonal((diagonal.clone() as BitSet).apply { and(other.diagonal) })
         for ((from, targets) in other.rows) if (diagonal[from]) result.addRow(from, targets)
@@ -134,6 +138,32 @@ class FiniteRelation private constructor(diagonalSource: BitSet, rowSource: Map<
             }
         }
         return result.build()
+    }
+
+    private fun sourcesWithin(allowed: BitSet): Boolean {
+        if (!coveredBy(diagonal, allowed)) return false
+        for (from in rows.keys) if (!allowed[from]) return false
+        return true
+    }
+
+    private fun targetsWithin(allowed: BitSet): Boolean {
+        if (!coveredBy(diagonal, allowed)) return false
+        for (targets in rows.values) if (!coveredBy(targets, allowed)) return false
+        return true
+    }
+
+    /** Allocation-free inclusion; skip whole runs of allowed bits, including dense domains. */
+    private fun coveredBy(required: BitSet, allowed: BitSet): Boolean {
+        if (required == allowed) return true
+        var tag = required.nextSetBit(0)
+        while (tag >= 0) {
+            if (!allowed[tag]) return false
+            val nextGap = allowed.nextClearBit(tag)
+            // A BitSet ending in a set Integer.MAX_VALUE bit can overflow the next index.
+            if (nextGap < 0) return true
+            tag = required.nextSetBit(nextGap)
+        }
+        return true
     }
 
     /** Used by Path-style APIs; a same original vertex can still have off-diagonal answers. */
