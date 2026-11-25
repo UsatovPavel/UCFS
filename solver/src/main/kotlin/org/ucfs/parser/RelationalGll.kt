@@ -110,10 +110,13 @@ class RelationalGll<V> internal constructor(
             // A nonfinal slot without NT edges must consume a terminal before accepting anything.
             // This is a conservative shape test: exact tag correlations remain in the ordinary
             // composition, and any NT/final state bypasses this rejection entirely.
-            if (!state.isFinal && state.nonterminalEdgesStorage.isEmpty() &&
+            if (needsTerminalStep(state) &&
                 !continuations.allows(stateId, positionId) { hasTerminalStep(state, position) }) return
             descriptors.offer(node.id, stateId, positionId, proposed)
         }
+
+        private fun needsTerminalStep(state: RsmState): Boolean =
+            !state.isFinal && state.nonterminalEdgesStorage.isEmpty()
 
         private fun hasTerminalStep(state: RsmState, position: V): Boolean =
             state.terminalEdgesStorage.any { edge ->
@@ -193,11 +196,21 @@ class RelationalGll<V> internal constructor(
                 // Final states may also have outgoing transitions, including nullable cycles.
                 for (edge in state.terminalEdgesStorage) {
                     val terminal = edge.symbol as ITerminal
+                    // A stable input may own one reusable matching cursor. Only successors that
+                    // can probe the input again need staging, scoped to this one enumeration.
+                    // Final/NT destinations retain the ordinary streaming path.
+                    val deferred = if (needsTerminalStep(edge.destinationState))
+                        ArrayList<Pair<V, FiniteRelation>>() else null
                     input.forEachMatching(position, terminal) { to, transfer ->
                         transfers++
                         validateTransfer(position, to, transfer)
-                        enqueue(node, edge.destinationState, to,
-                            delta.compose(transfer))
+                        val proposed = delta.compose(transfer)
+                        if (deferred == null) enqueue(node, edge.destinationState, to, proposed)
+                        else if (!proposed.isEmpty) deferred.add(to to proposed)
+                    }
+                    if (deferred != null) {
+                        for ((to, proposed) in deferred)
+                            enqueue(node, edge.destinationState, to, proposed)
                     }
                 }
                 for (edge in state.nonterminalEdgesStorage) {
