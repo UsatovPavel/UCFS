@@ -3,6 +3,7 @@ package org.ucfs.parser
 import org.ucfs.descriptors.Descriptor
 import org.ucfs.gss.GssEdge
 import org.ucfs.input.IInputGraph
+import org.ucfs.input.FiniteDomainInput
 import org.ucfs.input.ILabel
 import org.ucfs.intersection.IIntersectionEngine
 import org.ucfs.intersection.IntersectionEngine
@@ -22,6 +23,11 @@ class Gll<VertexType, LabelType : ILabel> private constructor(
 ) : IGll<VertexType, LabelType> {
 
     companion object {
+        /** Common recognition GLL with correlated finite-domain payloads and original vertex keys. */
+        fun <V> gllWithRelations(
+            startState: RsmState, input: FiniteDomainInput<V>, sources: Set<V>, targets: Set<V>,
+        ): RelationalGll<V> = RelationalGll(startState, input, sources, targets)
+
         /**
          * Creates instance of incremental Gll
          * @param startState - starting state of accepting nonterminal in RSM
