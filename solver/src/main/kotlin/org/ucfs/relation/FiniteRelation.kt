@@ -33,7 +33,7 @@ class FiniteRelation private constructor(diagonalSource: BitSet, rowSource: Map<
             if (full.cardinality() == 1 && full[from]) isolated.set(from)
             else ownedRows[from] = snapshot(full)
         }
-        rows = ownedRows
+        rows = if (ownedRows.isEmpty()) emptyMap() else ownedRows
         diagonal = snapshot(isolated)
         structuralHash = 31 * diagonal.hashCode() + rows.hashCode()
         // Every pool value is a trimmed immutable bitmap retained by diagonal or rows.

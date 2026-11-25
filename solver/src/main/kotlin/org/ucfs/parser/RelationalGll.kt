@@ -2,6 +2,8 @@ package org.ucfs.parser
 
 import org.ucfs.input.FiniteDomainInput
 import org.ucfs.relation.FiniteRelation
+import org.ucfs.relation.FiniteRelationValuePool
+import org.ucfs.relation.RelationValuePoolStats
 import org.ucfs.rsm.RsmState
 import org.ucfs.rsm.symbol.ITerminal
 import org.ucfs.rsm.symbol.Nonterminal
@@ -40,6 +42,10 @@ class RelationalGll<V> internal constructor(
     var stats: RelationalGllStats = RelationalGllStats()
         private set
 
+    /** Only the bounded value cache, not total facts or heap; reset for each parse. */
+    var relationValuePoolStats: RelationValuePoolStats = RelationValuePoolStats()
+        private set
+
     // RsmState is a data class whose equality excludes outgoing edges. Physical controls must
     // stay distinct even when names/flags/numId coincide; graph vertices retain normal equality.
     private class InvocationKey<V>(val entry: RsmState, val origin: V) {
@@ -70,10 +76,15 @@ class RelationalGll<V> internal constructor(
             return Collections.unmodifiableMap(run.execute())
         } finally {
             stats = run.snapshotStats()
+            relationValuePoolStats = run.snapshotValuePoolStats()
         }
     }
 
     private inner class Run {
+        private val valuePool = FiniteRelationValuePool()
+        private fun retain(value: FiniteRelation): FiniteRelation = valuePool.intern(value)
+        fun snapshotValuePoolStats(): RelationValuePoolStats = valuePool.snapshot()
+
         private val domains = HashMap<V, BitSet>()
         private val invocations = HashMap<InvocationKey<V>, Invocation<V>>()
         private val roots = HashSet<Invocation<V>>()
@@ -96,15 +107,16 @@ class RelationalGll<V> internal constructor(
         private fun enqueue(key: DescriptorKey<V>, proposed: FiniteRelation) {
             if (proposed.isEmpty) return
             val previous = known[key] ?: FiniteRelation.EMPTY
-            val delta = proposed.minus(previous)
-            if (delta.isEmpty) return
-            known[key] = previous.union(delta)
+            val novel = proposed.minus(previous)
+            if (novel.isEmpty) return
+            val delta = retain(novel)
+            known[key] = retain(previous.union(delta))
             val waiting = pending[key]
             if (waiting == null) {
                 pending[key] = delta
                 queue.addLast(key)
                 maxQueued = maxOf(maxQueued, queue.size)
-            } else pending[key] = waiting.union(delta)
+            } else pending[key] = retain(waiting.union(delta))
         }
 
         private fun seed(node: Invocation<V>, requested: BitSet) {
@@ -128,7 +140,7 @@ class RelationalGll<V> internal constructor(
             val old = child.callers[caller] ?: FiniteRelation.EMPTY
             val delta = proposed.minus(old)
             if (delta.isEmpty) return
-            child.callers[caller] = old.union(delta)
+            child.callers[caller] = retain(old.union(delta))
             // A caller arriving after a pop must consume every old completion too.
             for ((end, popped) in child.pops) resume(caller, end, delta, popped)
             // The structural child can already exist, yet acquire new entry tags later.
@@ -139,10 +151,10 @@ class RelationalGll<V> internal constructor(
             val old = node.pops[end] ?: FiniteRelation.EMPTY
             val delta = proposed.minus(old)
             if (delta.isEmpty) return
-            node.pops[end] = old.union(delta)
+            node.pops[end] = retain(old.union(delta))
             if (node in roots && end in targets) {
                 val pair = node.origin to end
-                result[pair] = (result[pair] ?: FiniteRelation.EMPTY).union(delta)
+                result[pair] = retain((result[pair] ?: FiniteRelation.EMPTY).union(delta))
             }
             for ((caller, prefix) in node.callers) resume(caller, end, prefix, delta)
         }
