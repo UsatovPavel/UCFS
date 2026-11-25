@@ -56,14 +56,23 @@ class RelationalGll<V> internal constructor(
         override fun hashCode(): Int = 31 * System.identityHashCode(entry) + origin.hashCode()
     }
     private class CallerKey<V>(val parent: Invocation<V>, val returnState: RsmState) {
+        // Payload/index links never participate in the structural key's equality or hash.
+        var prefix = FiniteRelation.EMPTY
+        var nextReturn: CallerKey<V>? = null
         override fun equals(other: Any?): Boolean = other is CallerKey<*> &&
             parent === other.parent && returnState === other.returnState
         override fun hashCode(): Int = 31 * System.identityHashCode(parent) + System.identityHashCode(returnState)
     }
     private class Invocation<V>(val entry: RsmState, val origin: V, val id: Int) {
         val seededTags = BitSet()
-        val callers = HashMap<CallerKey<V>, FiniteRelation>()
+        val callers = HashMap<CallerKey<V>, CallerKey<V>>()
         val pops = HashMap<V, FiniteRelation>()
+        var returnIndex: ReturnIndex<V>? = null
+        var returnIndexDisabled = false
+    }
+    private class ReturnIndex<V> {
+        val terminals = HashMap<ITerminal, CallerKey<V>>()
+        var fallback: CallerKey<V>? = null
     }
 
     fun parse(): Map<Pair<V, V>, FiniteRelation> {
@@ -96,6 +105,57 @@ class RelationalGll<V> internal constructor(
         private var processed = 0L
         private var transfers = 0L
         private var joins = 0L
+        // Only auxiliary label heads are bounded; canonical caller facts are never discarded.
+        private var returnIndexLabels = 0
+        private val maxReturnIndexLabels = 262144
+
+        private fun mandatoryTerminal(state: RsmState): ITerminal? =
+            if (!state.isFinal && state.nonterminalEdgesStorage.isEmpty() &&
+                state.terminalEdgesStorage.size == 1)
+                state.terminalEdgesStorage.single().symbol as ITerminal else null
+
+        private fun indexCaller(node: Invocation<V>, index: ReturnIndex<V>, caller: CallerKey<V>): Boolean {
+            val terminal = mandatoryTerminal(caller.returnState)
+            if (terminal == null) {
+                caller.nextReturn = index.fallback
+                index.fallback = caller
+            } else {
+                val head = index.terminals[terminal]
+                if (head == null) {
+                    if (returnIndexLabels == maxReturnIndexLabels) {
+                        // A partial index cannot omit the unregistered caller. Retire it wholly.
+                        returnIndexLabels -= index.terminals.size
+                        node.returnIndex = null
+                        node.returnIndexDisabled = true
+                        return false
+                    }
+                    returnIndexLabels++
+                }
+                caller.nextReturn = head
+                index.terminals[terminal] = caller
+            }
+            return true
+        }
+
+        private fun indexedCallers(node: Invocation<V>, end: V): List<CallerKey<V>>? {
+            if (node.returnIndexDisabled || node.callers.size < 2) return null
+            @Suppress("UNCHECKED_CAST")
+            val indexed = input as? FiniteDomainTerminalIndex<V> ?: return null
+            if (!indexed.preferTerminalEnumeration(end, node.callers.size)) return null
+            val index = node.returnIndex ?: ReturnIndex<V>().also { fresh ->
+                node.returnIndex = fresh
+                for (caller in node.callers.values)
+                    if (!indexCaller(node, fresh, caller)) return null
+            }
+            val heads = ArrayList<CallerKey<V>>()
+            val seen = HashSet<ITerminal>()
+            indexed.forEachTerminal(end) { terminal ->
+                if (seen.add(terminal)) index.terminals[terminal]?.let { heads.add(it) }
+            }
+            index.fallback?.let { heads.add(it) }
+            // Exact matching and successor lookahead must run after the candidate cursor closes.
+            return heads
+        }
 
         private fun domain(vertex: V): BitSet = domains.getOrPut(vertex) {
             input.domain(vertex).clone() as BitSet
@@ -197,11 +257,16 @@ class RelationalGll<V> internal constructor(
         private fun create(parent: Invocation<V>, returnState: RsmState, entry: RsmState,
                            position: V, proposed: FiniteRelation) {
             val child = invocation(entry, position)
-            val caller = CallerKey(parent, returnState)
-            val old = child.callers[caller] ?: FiniteRelation.EMPTY
+            val key = CallerKey(parent, returnState)
+            val caller = child.callers[key] ?: key
+            val old = caller.prefix
             val delta = proposed.minus(old)
             if (delta.isEmpty) return
-            child.callers[caller] = retain(old.union(delta))
+            caller.prefix = retain(old.union(delta))
+            if (old.isEmpty) {
+                child.callers[caller] = caller
+                child.returnIndex?.let { indexCaller(child, it, caller) }
+            }
             // A caller arriving after a pop must consume every old completion too.
             for ((end, popped) in child.pops) resume(caller, end, delta, popped)
             // The structural child can already exist, yet acquire new entry tags later.
@@ -217,7 +282,18 @@ class RelationalGll<V> internal constructor(
                 val pair = node.origin to end
                 result[pair] = retain((result[pair] ?: FiniteRelation.EMPTY).union(delta))
             }
-            for ((caller, prefix) in node.callers) resume(caller, end, prefix, delta)
+            val heads = indexedCallers(node, end)
+            if (heads == null) {
+                for (caller in node.callers.values) resume(caller, end, caller.prefix, delta)
+            } else {
+                for (head in heads) {
+                    var caller: CallerKey<V>? = head
+                    while (caller != null) {
+                        resume(caller, end, caller.prefix, delta)
+                        caller = caller.nextReturn
+                    }
+                }
+            }
         }
 
         private fun validateTransfer(from: V, to: V, transfer: FiniteRelation) {
