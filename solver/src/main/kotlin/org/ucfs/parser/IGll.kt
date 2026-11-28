@@ -5,6 +5,9 @@ import org.ucfs.input.Edge
 import org.ucfs.input.IInputGraph
 import org.ucfs.input.ILabel
 import org.ucfs.parser.context.Context
+import org.ucfs.parser.recognition.canResume
+import org.ucfs.parser.recognition.composeReturnTerminal
+import org.ucfs.parser.recognition.resumeRecognitionReturn
 import org.ucfs.rsm.RsmState
 import org.ucfs.rsm.symbol.ITerminal
 import org.ucfs.rsm.symbol.Nonterminal
@@ -226,3 +229,5 @@ private fun <InputNodeType> descriptorProbeHash(descriptor: Descriptor<InputNode
     }
     return hash
 }
+
+class ParsingException(msg: String = "Parsing exception") : Exception(msg)

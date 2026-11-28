@@ -1,9 +1,8 @@
 package org.ucfs.descriptors
 
-import org.ucfs.util.OpenAddressingInterner
-import org.ucfs.sppf.node.getEmptyRange
-import org.ucfs.parser.PositionSccOrder
 import java.util.ArrayDeque
+import org.ucfs.parser.component.PositionSccOrder
+import org.ucfs.sppf.node.getEmptyRange
 
 /**
  * Collection of default descriptors
@@ -104,4 +103,3 @@ open class DescriptorsStorage<VertexType>(private val compact: Boolean = false) 
         return null
     }
 }
-

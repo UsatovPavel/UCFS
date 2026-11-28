@@ -2,6 +2,10 @@ package org.ucfs.parser
 
 import org.ucfs.input.IInputGraph
 import org.ucfs.input.ILabel
+import org.ucfs.parser.component.PositionSccOrder
+import org.ucfs.parser.component.installPositionEpochs
+import org.ucfs.parser.component.uniqueRsmCallEntries
+import org.ucfs.parser.recognition.BulkLeafReplayState
 import org.ucfs.rsm.RsmState
 
 /**

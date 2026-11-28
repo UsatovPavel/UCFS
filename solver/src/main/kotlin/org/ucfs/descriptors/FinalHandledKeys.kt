@@ -2,7 +2,6 @@ package org.ucfs.descriptors
 
 import org.ucfs.gss.GssNode
 import org.ucfs.rsm.RsmState
-import org.ucfs.util.OpenAddressingInterner
 
 /** Exact (GSS value, control value, endpoint) keys; never stores a descriptor or a prefix. */
 internal class FinalHandledKeys<V> {

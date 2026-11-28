@@ -1,7 +1,7 @@
 package util
 
 import org.junit.jupiter.api.Test
-import org.ucfs.util.OpenAddressingInterner
+import org.ucfs.descriptors.OpenAddressingInterner
 import kotlin.test.*
 
 class OpenAddressingHashMixTest {

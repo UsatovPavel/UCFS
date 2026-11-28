@@ -1,9 +1,14 @@
 package org.ucfs.parser
 
+import java.util.BitSet
+import java.util.Collections
+import java.util.IdentityHashMap
 import org.ucfs.input.FiniteDomainInput
 import org.ucfs.input.FiniteDomainTerminalIndex
 import org.ucfs.input.FiniteDomainTerminalSetInput
 import org.ucfs.input.FiniteDomainTerminalSetMatcher
+import org.ucfs.parser.relation.RelationalContinuationCache
+import org.ucfs.parser.relation.RelationalDescriptorStore
 import org.ucfs.relation.FiniteRelation
 import org.ucfs.relation.FiniteRelationValuePool
 import org.ucfs.relation.RelationValuePoolStats
@@ -11,9 +16,6 @@ import org.ucfs.rsm.RsmEdge
 import org.ucfs.rsm.RsmState
 import org.ucfs.rsm.symbol.ITerminal
 import org.ucfs.rsm.symbol.Nonterminal
-import java.util.BitSet
-import java.util.Collections
-import java.util.IdentityHashMap
 
 /** Actual structural counts; a relation may still contain quadratically many domain pairs. */
 data class RelationalGllStats(
@@ -523,3 +525,15 @@ class RelationalGll<V> internal constructor(
         )
     }
 }
+
+/** Stored recognition continuations and actual union queries, not total JVM memory or path counts. */
+data class RelationalReturnGroupStats(
+    val groups: Long = 0,
+    val labelMemberships: Long = 0,
+    val weightPayloadWords: Long = 0,
+    val matcherStorageUnits: Long = 0,
+    val overflowRecords: Long = 0,
+    val regularCallerRecords: Long = 0,
+    val historySetQueries: Long = 0,
+    val freshSetQueries: Long = 0,
+)

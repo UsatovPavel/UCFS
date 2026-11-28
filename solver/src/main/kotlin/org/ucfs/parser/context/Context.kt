@@ -6,10 +6,10 @@ import org.ucfs.input.IInputGraph
 import org.ucfs.input.ILabel
 import org.ucfs.input.Edge
 import org.ucfs.rsm.symbol.ITerminal
-import org.ucfs.parser.DeferredReturnGroups
-import org.ucfs.parser.RecognitionCompletions
-import org.ucfs.parser.PositionEpochStats
-import org.ucfs.parser.BulkLeafReplayState
+import org.ucfs.parser.recognition.DeferredReturnGroups
+import org.ucfs.parser.recognition.RecognitionCompletions
+import org.ucfs.parser.component.PositionEpochStats
+import org.ucfs.parser.recognition.BulkLeafReplayState
 import org.ucfs.rsm.RsmState
 import org.ucfs.rsm.RsmEdge
 import org.ucfs.rsm.symbol.Symbol

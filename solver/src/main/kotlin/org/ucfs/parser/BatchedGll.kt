@@ -4,6 +4,7 @@ import org.ucfs.input.IInputGraph
 import org.ucfs.input.ILabel
 import org.ucfs.input.ITerminalIndexedInputGraph
 import org.ucfs.input.ITerminalSetInputGraph
+import org.ucfs.parser.component.PrefixSccMemo
 import org.ucfs.rsm.RsmState
 import org.ucfs.sppf.node.RangeSppfNode
 

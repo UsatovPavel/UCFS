@@ -1,6 +1,6 @@
 package org.ucfs.descriptors
 
-import org.ucfs.parser.PositionSccOrder
+import org.ucfs.parser.component.PositionSccOrder
 import java.util.ArrayDeque
 import java.util.BitSet
 

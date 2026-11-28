@@ -3,7 +3,7 @@ package org.ucfs.sppf
 import org.ucfs.rsm.RsmState
 import org.ucfs.rsm.symbol.ITerminal
 import org.ucfs.sppf.node.*
-import org.ucfs.util.OpenAddressingInterner
+import org.ucfs.descriptors.OpenAddressingInterner
 import java.util.Collections
 import java.util.IdentityHashMap
 
