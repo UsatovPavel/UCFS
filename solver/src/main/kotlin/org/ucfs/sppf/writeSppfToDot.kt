@@ -21,7 +21,7 @@ fun <InputNode> getSppfDot(sppfNodes: Set<RangeSppfNode<InputNode>>, label: Stri
     sb.appendLine("labelloc=\"t\"")
     sb.appendLine("label=\"$label\"")
     var idx = 0
-    val results = sppfNodes.sortedWith(compareBy { it.toString() }).map { sppf -> getSppfDot(sppf.children.first(), idx++.toString()) }
+    val results = sppfNodes.sortedWith(compareBy { it.toString() }).map { sppf -> getSppfDot(sppf.children[0], idx++.toString()) }
     for (sppf in results.sorted()) {
         sb.appendLine(sppf)
     }
@@ -32,7 +32,7 @@ fun <InputNode> getSppfDot(sppfNodes: Set<RangeSppfNode<InputNode>>, label: Stri
 fun <InputNode> getSppfDot(sppfNode: RangeSppfNode<InputNode>, label: String): String {
     val prefix = "_${label}_"
     val queue: ArrayDeque<RangeSppfNode<InputNode>> = ArrayDeque(listOf(sppfNode))
-    val visited: HashSet<Int> = HashSet()
+    val visited = HashSet<RangeSppfNode<InputNode>>()
     var node: RangeSppfNode<InputNode>
     val sb = StringBuilder()
     sb.appendLine("subgraph cluster_$label{")
@@ -41,7 +41,7 @@ fun <InputNode> getSppfDot(sppfNode: RangeSppfNode<InputNode>, label: String): S
     var id = 0
     while (queue.isNotEmpty()) {
         node = queue.removeFirst()
-        if (!visited.add(node.hashCode())) continue
+        if (!visited.add(node)) continue
 
         nodeViews[node] = getNodeView(node, id.toString())
         id++

@@ -3,6 +3,7 @@ package org.ucfs.rsm
 import org.ucfs.grammar.combinator.regexp.Empty
 import org.ucfs.grammar.combinator.regexp.Nt
 import org.ucfs.grammar.combinator.regexp.Regexp
+import org.ucfs.grammar.combinator.regexp.firstDerivatives
 import org.ucfs.rsm.symbol.ITerminal
 import org.ucfs.rsm.symbol.Nonterminal
 import org.ucfs.rsm.symbol.Symbol
@@ -51,11 +52,10 @@ data class RsmState(
      * @param rsmDescription - right hand side of the rule in GrammarDsl in the form of regular expression
      */
     fun buildRsmBox(rsmDescription: Regexp) {
+        val bulkDerivatives = java.lang.Boolean.getBoolean("ucfs.rsm.bulk-derivatives")
         val regexpToProcess = Stack<Regexp>()
         val regexpToRsmState = HashMap<Regexp, RsmState>()
         regexpToRsmState[rsmDescription] = this
-
-        val alphabet = rsmDescription.getAlphabet()
 
         regexpToProcess.add(rsmDescription)
 
@@ -63,8 +63,12 @@ data class RsmState(
             val regexp = regexpToProcess.pop()
             val state = regexpToRsmState[regexp]
 
-            for (symbol in alphabet) {
-                val newState = regexp.derive(symbol)
+            val firstSymbols = regexp.getFirstSymbols()
+            val derivatives = if (bulkDerivatives && firstSymbols.size > 16) {
+                regexp.firstDerivatives(firstSymbols)
+            } else null
+            for (symbol in firstSymbols) {
+                val newState = derivatives?.getValue(symbol) ?: regexp.derive(symbol)
                 if (newState !is Empty) {
                     if (!regexpToRsmState.containsKey(newState)) {
                         regexpToProcess.add(newState)

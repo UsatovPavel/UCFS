@@ -2,7 +2,10 @@ package org.ucfs.intersection
 
 import org.ucfs.descriptors.Descriptor
 import org.ucfs.input.ILabel
+import org.ucfs.input.ITerminalIndexedInputGraph
 import org.ucfs.parser.IGll
+import org.ucfs.rsm.RsmEdge
+import org.ucfs.rsm.symbol.Symbol
 import org.ucfs.rsm.symbol.ITerminal
 import org.ucfs.rsm.symbol.Nonterminal
 
@@ -19,16 +22,33 @@ object IntersectionEngine : IIntersectionEngine {
         gll: IGll<VertexType, LabelType>,
         descriptor: Descriptor<VertexType>,
     ) {
-
-        for (inputEdge in gll.ctx.input.getEdges(descriptor.inputPosition)) {
-            val inputTerminal = inputEdge.label.terminal
-            val rsmEdge = descriptor.rsmState.terminalEdgesStorage.find {
-                it.symbol == inputTerminal
+        val input = gll.ctx.input
+        @Suppress("UNCHECKED_CAST")
+        val indexed = input as? ITerminalIndexedInputGraph<VertexType, LabelType>
+        if (indexed != null && indexed.preferIndexedLookup(descriptor.inputPosition)) {
+            for (rsmEdge in descriptor.rsmState.terminalEdgesStorage) {
+                val terminal = rsmEdge.symbol as ITerminal
+                for (inputEdge in indexed.getEdgesMatching(descriptor.inputPosition, terminal)) {
+                    require(inputEdge.label.terminal == terminal) { "indexed graph returned an edge with the wrong terminal" }
+                    gll.handleTerminalEdge(descriptor, inputEdge, rsmEdge.destinationState, terminal)
+                }
             }
-            if (rsmEdge != null) {
-                gll.handleTerminalEdge(
-                    descriptor, inputEdge, rsmEdge.destinationState, rsmEdge.symbol as ITerminal
-                )
+        } else {
+            val transitions = gll.ctx.rsmTerminalIndex.getOrPut(descriptor.rsmState) {
+                HashMap<Symbol, RsmEdge>().apply {
+                    for (edge in descriptor.rsmState.terminalEdgesStorage) {
+                        putIfAbsent(edge.symbol, edge)
+                    }
+                }
+            }
+            for (inputEdge in input.getEdges(descriptor.inputPosition)) {
+                val inputTerminal = inputEdge.label.terminal
+                val rsmEdge = if (inputTerminal == null) null else transitions[inputTerminal]
+                if (rsmEdge != null) {
+                    gll.handleTerminalEdge(
+                        descriptor, inputEdge, rsmEdge.destinationState, rsmEdge.symbol as ITerminal
+                    )
+                }
             }
         }
 

@@ -64,3 +64,10 @@ To get the version from git tags (axion-release) instead, pass `-PucfsVersion=`.
 
 ## Core Algorithm
 UCFS is based on Generalized LL (GLL) parsing algorithm modified to handle language specification in form of Recursive State Machines (RSM) and input in form of arbitratry directed edge-labelled graph. Basic ideas described [here](https://arxiv.org/pdf/2312.11925.pdf). 
+
+### Component reachability
+
+`ComponentGll.forEachPair` runs a one-shot GLL query and delivers selected endpoint
+pairs to a consumer. A complete finite-topology certificate enables processing
+by position SCCs and retirement of delivered histories after each local fixed
+point. See [the API and return-cursor option](docs/component-reachability.md).
