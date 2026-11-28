@@ -9,9 +9,9 @@ import org.ucfs.input.FiniteDomainTerminalSetInput
 import org.ucfs.input.FiniteDomainTerminalSetMatcher
 import org.ucfs.parser.relation.RelationalContinuationCache
 import org.ucfs.parser.relation.RelationalDescriptorStore
-import org.ucfs.relation.FiniteRelation
-import org.ucfs.relation.FiniteRelationValuePool
-import org.ucfs.relation.RelationValuePoolStats
+import org.ucfs.input.relation.FiniteRelation
+import org.ucfs.input.relation.FiniteRelationValuePool
+import org.ucfs.input.relation.RelationValuePoolStats
 import org.ucfs.rsm.RsmEdge
 import org.ucfs.rsm.RsmState
 import org.ucfs.rsm.symbol.ITerminal

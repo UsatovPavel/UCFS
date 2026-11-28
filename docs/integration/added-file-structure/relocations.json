@@ -20,7 +20,7 @@
     "solver/src/main/kotlin/org/ucfs/input/ITerminalSetInputGraph.kt": "solver/src/main/kotlin/org/ucfs/input/IInputGraph.kt",
     "solver/src/main/kotlin/org/ucfs/input/FiniteDomainTerminalIndex.kt": "solver/src/main/kotlin/org/ucfs/input/FiniteDomainInput.kt",
     "solver/src/main/kotlin/org/ucfs/input/FiniteDomainTerminalSetInput.kt": "solver/src/main/kotlin/org/ucfs/input/FiniteDomainInput.kt",
-    "solver/src/main/kotlin/org/ucfs/input/RecoveryEdge.kt": "solver/src/main/kotlin/org/ucfs/input/Edge.kt",
+    "solver/src/main/kotlin/org/ucfs/input/RecoveryEdge.kt": "solver/src/main/kotlin/org/ucfs/input/IInputGraph.kt",
     "solver/src/main/kotlin/org/ucfs/input/TerminalInputLabel.kt": "solver/src/main/kotlin/org/ucfs/input/ILabel.kt",
     "solver/src/main/kotlin/org/ucfs/parser/ParsingException.kt": "solver/src/main/kotlin/org/ucfs/parser/IGll.kt",
     "solver/src/main/kotlin/org/ucfs/parser/RelationalReturnGroupStats.kt": "solver/src/main/kotlin/org/ucfs/parser/RelationalGll.kt",
@@ -105,7 +105,10 @@
     "solver/src/test/kotlin/parser/relation/RelationalReturnSetBoundaryTest.kt": "solver/src/test/kotlin/parser/relation/returns/RelationalReturnSetBoundaryTest.kt",
     "solver/src/test/kotlin/parser/relation/RelationalReturnTerminalBoundaryTest.kt": "solver/src/test/kotlin/parser/relation/returns/RelationalReturnTerminalBoundaryTest.kt",
     "solver/src/test/kotlin/parser/relation/RelationalReturnTerminalCostTest.kt": "solver/src/test/kotlin/parser/relation/returns/RelationalReturnTerminalCostTest.kt",
-    "solver/src/test/kotlin/parser/relation/RelationalTerminalIndexTest.kt": "solver/src/test/kotlin/parser/relation/returns/RelationalTerminalIndexTest.kt"
+    "solver/src/test/kotlin/parser/relation/RelationalTerminalIndexTest.kt": "solver/src/test/kotlin/parser/relation/returns/RelationalTerminalIndexTest.kt",
+    "solver/src/main/kotlin/org/ucfs/relation/FiniteRelation.kt": "solver/src/main/kotlin/org/ucfs/input/relation/FiniteRelation.kt",
+    "solver/src/main/kotlin/org/ucfs/relation/FiniteRelationValuePool.kt": "solver/src/main/kotlin/org/ucfs/input/relation/FiniteRelationValuePool.kt",
+    "solver/src/main/kotlin/org/ucfs/input/Edge.kt": "solver/src/main/kotlin/org/ucfs/input/IInputGraph.kt"
   },
   "symbols": {
     "org.ucfs.parser.AcceptedColumnCache": "org.ucfs.parser.recognition.AcceptedColumnCache",
@@ -209,6 +212,9 @@
     "parser.relation.RelationalReturnSetBoundaryTest": "parser.relation.returns.RelationalReturnSetBoundaryTest",
     "parser.relation.RelationalReturnTerminalBoundaryTest": "parser.relation.returns.RelationalReturnTerminalBoundaryTest",
     "parser.relation.RelationalReturnTerminalCostTest": "parser.relation.returns.RelationalReturnTerminalCostTest",
-    "parser.relation.RelationalTerminalIndexTest": "parser.relation.returns.RelationalTerminalIndexTest"
+    "parser.relation.RelationalTerminalIndexTest": "parser.relation.returns.RelationalTerminalIndexTest",
+    "org.ucfs.relation.FiniteRelation": "org.ucfs.input.relation.FiniteRelation",
+    "org.ucfs.relation.RelationValuePoolStats": "org.ucfs.input.relation.RelationValuePoolStats",
+    "org.ucfs.relation.FiniteRelationValuePool": "org.ucfs.input.relation.FiniteRelationValuePool"
   }
 }

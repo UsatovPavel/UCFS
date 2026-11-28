@@ -7,7 +7,7 @@
   "kotlin_declared_types_after": 257,
   "test_annotations_before": 438,
   "test_annotations_after": 438,
-  "relocations_or_consolidations": 105,
+  "relocations_or_consolidations": 108,
   "historical_evidence_unchanged": [
     "docs/component-reachability.md",
     "docs/integration/2026-11-28-pr50-local-integration.md",
@@ -22,17 +22,17 @@
     "solver/src/main": 2,
     "solver/src/main/kotlin": 1,
     "solver/src/main/kotlin/org": 1,
-    "solver/src/main/kotlin/org/ucfs": 10,
+    "solver/src/main/kotlin/org/ucfs": 9,
     "solver/src/main/kotlin/org/ucfs/descriptors": 5,
     "solver/src/main/kotlin/org/ucfs/grammar": 1,
     "solver/src/main/kotlin/org/ucfs/grammar/combinator": 3,
     "solver/src/main/kotlin/org/ucfs/grammar/combinator/regexp": 7,
     "solver/src/main/kotlin/org/ucfs/input": 9,
+    "solver/src/main/kotlin/org/ucfs/input/relation": 2,
     "solver/src/main/kotlin/org/ucfs/parser": 9,
     "solver/src/main/kotlin/org/ucfs/parser/component": 4,
     "solver/src/main/kotlin/org/ucfs/parser/recognition": 7,
     "solver/src/main/kotlin/org/ucfs/parser/relation": 2,
-    "solver/src/main/kotlin/org/ucfs/relation": 2,
     "solver/src/test": 2,
     "solver/src/test/kotlin": 6,
     "solver/src/test/kotlin/grammar": 1,
@@ -59,8 +59,6 @@
     "solver/src/test/kotlin/rsm/api": 2,
     "solver/src/test/kotlin/util": 1
   },
-  "errors": [
-    "Fanout 10 > 9: solver/src/main/kotlin/org/ucfs"
-  ],
+  "errors": [],
   "jvm_validation": "Deferred: no JVM/Gradle/build/profiler run authorized while parent owns resources."
 }

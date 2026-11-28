@@ -5,7 +5,7 @@ import org.ucfs.input.FiniteDomainTerminalIndex
 import org.ucfs.input.FiniteDomainTerminalSetInput
 import org.ucfs.input.FiniteDomainTerminalSetMatcher
 import org.ucfs.parser.Gll
-import org.ucfs.relation.FiniteRelation
+import org.ucfs.input.relation.FiniteRelation
 import org.ucfs.rsm.RsmState
 import org.ucfs.rsm.symbol.ITerminal
 import org.ucfs.rsm.symbol.Nonterminal

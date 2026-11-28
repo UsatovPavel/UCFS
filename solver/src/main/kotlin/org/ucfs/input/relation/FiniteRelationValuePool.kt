@@ -1,4 +1,4 @@
-package org.ucfs.relation
+package org.ucfs.input.relation
 
 /** Bounds describe this cache's owned relation payload, not the parser's complete retained heap. */
 data class RelationValuePoolStats(

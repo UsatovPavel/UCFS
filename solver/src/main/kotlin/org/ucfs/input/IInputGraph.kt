@@ -122,3 +122,14 @@ internal class DefaultTerminalSetMatcher<V, L : ILabel>(private val input: IInpu
         return result
     }
 }
+
+data class Edge<VertexType, LabelType : ILabel>(
+    val label: LabelType,
+    val targetVertex: VertexType,
+)
+
+data class RecoveryEdge<VertexType>(
+    val label: ITerminal?,
+    val head: VertexType,
+    val weight: Int,
+)

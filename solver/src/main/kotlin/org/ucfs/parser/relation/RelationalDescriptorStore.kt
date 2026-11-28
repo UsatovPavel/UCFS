@@ -1,7 +1,7 @@
 package org.ucfs.parser.relation
 
-import org.ucfs.relation.FiniteRelation
-import org.ucfs.relation.FiniteRelationValuePool
+import org.ucfs.input.relation.FiniteRelation
+import org.ucfs.input.relation.FiniteRelationValuePool
 
 internal data class RelationalDescriptorDelta(
     val invocation: Int,

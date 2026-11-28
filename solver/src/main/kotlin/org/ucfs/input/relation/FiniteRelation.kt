@@ -1,4 +1,4 @@
-package org.ucfs.relation
+package org.ucfs.input.relation
 
 import java.util.BitSet
 

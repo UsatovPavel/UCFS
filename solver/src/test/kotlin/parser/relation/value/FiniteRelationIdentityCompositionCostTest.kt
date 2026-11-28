@@ -4,7 +4,7 @@ import com.sun.management.ThreadMXBean
 import java.lang.management.ManagementFactory
 import java.util.BitSet
 import org.junit.jupiter.api.Test
-import org.ucfs.relation.FiniteRelation
+import org.ucfs.input.relation.FiniteRelation
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.random.Random

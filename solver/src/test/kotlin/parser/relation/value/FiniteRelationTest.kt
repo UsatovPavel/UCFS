@@ -1,7 +1,7 @@
 package parser.relation.value
 
 import org.junit.jupiter.api.Test
-import org.ucfs.relation.FiniteRelation
+import org.ucfs.input.relation.FiniteRelation
 import java.util.BitSet
 import kotlin.test.assertEquals
 

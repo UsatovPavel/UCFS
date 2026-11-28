@@ -4,13 +4,11 @@ The review applies the limit of nine immediate source files/subpackages to the
 119 added files in `04fdb976ca8667b6b4b686a5c9e06563a6f9e7c6` relative to its
 first parent. Small cohesive packages are not padded to five entries.
 
-The compatibility-preserving refactor leaves one unresolved namespace-root
-count: `org.ucfs` has ten children (previously eleven). All affected production
-and test modules below that namespace have at most nine. Moving the public
-`org.ucfs.relation` package under `input` would reach nine at the namespace
-root, but would change public JVM names used by external adapters. That move
-is deliberately left for an explicit compatibility decision; the audit reports
-this remaining violation rather than hiding it.
+Every affected package and ancestor now has at most nine immediate entities,
+including the `org.ucfs` namespace root. The newly added finite-relation types
+move from `org.ucfs.relation` to `org.ucfs.input.relation`; this is an explicit
+public source/JVM package relocation. See [migration notes](MIGRATION.md) before
+updating a consumer. Class/function bodies remain unchanged.
 
 The public parser entrypoints remain in `org.ucfs.parser`. Their implementation
 is grouped by responsibility:
@@ -21,11 +19,12 @@ is grouped by responsibility:
 | `parser.recognition` | Completion histories, replay caches and return delivery |
 | `parser.relation` | Relational descriptor deltas and continuation cache |
 | `descriptors` | Worklist keys, component queue and structural interning |
+| `input.relation` | Finite-relation values and bounded value interning |
 
 Small input capability contracts share files with their related base contracts:
-`IInputGraph.kt` contains ordinary graph capabilities, `FiniteDomainInput.kt`
-contains finite-domain capabilities, `ILabel.kt` contains label types and
-`Edge.kt` contains edge value types. Parser exception types share `IGll.kt`;
+`IInputGraph.kt` contains ordinary graph capabilities and edge value types,
+`FiniteDomainInput.kt` contains finite-domain capabilities, and `ILabel.kt`
+contains label types. Parser exception types share `IGll.kt`;
 relational statistics share `RelationalGll.kt`. Their public class names remain
 unchanged by these consolidations.
 

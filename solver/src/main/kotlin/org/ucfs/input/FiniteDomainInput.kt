@@ -1,7 +1,7 @@
 package org.ucfs.input
 
 import java.util.BitSet
-import org.ucfs.relation.FiniteRelation
+import org.ucfs.input.relation.FiniteRelation
 import org.ucfs.rsm.symbol.ITerminal
 
 /**

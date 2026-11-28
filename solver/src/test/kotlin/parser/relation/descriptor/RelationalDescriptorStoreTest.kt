@@ -2,7 +2,7 @@ package parser.relation.descriptor
 
 import org.junit.jupiter.api.Test
 import org.ucfs.parser.relation.RelationalDescriptorStore
-import org.ucfs.relation.FiniteRelation
+import org.ucfs.input.relation.FiniteRelation
 import java.util.BitSet
 import kotlin.test.*
 
