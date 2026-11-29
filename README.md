@@ -42,6 +42,11 @@ test-shared/  # Testcases, grammars, inputs, ANTLR4 comparison
 4) **Inspect results**.
 
 ### Local publishing
+
+The finite-domain relation API now lives in `org.ucfs.input.relation` (previously
+`org.ucfs.relation`). Update consumer imports and recompile when adopting this
+source revision; existing binaries using the previous package are incompatible.
+
 Publish the `solver` and `generator` jars (with POMs) to the local Maven repository, without any
 tokens. Gradle itself must run on JDK 21 (`JAVA_HOME`), and a JDK 11 must also be installed locally
 because the modules are compiled with a JDK 11 toolchain (it is not downloaded automatically):
