@@ -2,14 +2,18 @@ package org.ucfs.parser
 
 import org.ucfs.input.ILabel
 import org.ucfs.parser.context.Context
+import org.ucfs.rsm.RsmEdge
 import org.ucfs.rsm.RsmState
+import org.ucfs.rsm.symbol.ITerminal
 import org.ucfs.rsm.symbol.Nonterminal
+import org.ucfs.rsm.symbol.Symbol
 import org.ucfs.sppf.node.InputRange
 import org.ucfs.sppf.node.LeafSppfNode
 import org.ucfs.sppf.node.Range
 import org.ucfs.sppf.node.RangeSppfNode
 import org.ucfs.sppf.node.RsmRange
 import java.util.ArrayDeque
+import java.util.IdentityHashMap
 
 /** Evaluates GLL reachability using call continuations and endpoint pairs. */
 internal class CompactReachabilityParser<V, L : ILabel>(private val context: Context<V, L>) {
@@ -26,6 +30,8 @@ internal class CompactReachabilityParser<V, L : ILabel>(private val context: Con
     private val scheduled = HashSet<Descriptor<V>>()
     private val queue = ArrayDeque<Descriptor<V>>()
     private val results = HashSet<Pair<V, V>>()
+    private val terminalTransitions = IdentityHashMap<RsmState, Map<Symbol, RsmEdge>>()
+    private val returnLookahead = IdentityHashMap<RsmState, MutableMap<V, Boolean>>()
 
     fun parse(): Set<RangeSppfNode<V>> {
         for (start in input.getInputStartVertices()) call(context.fictiveStartState, start)
@@ -58,23 +64,47 @@ internal class CompactReachabilityParser<V, L : ILabel>(private val context: Con
             results.add(call.origin to end)
         }
         if (call.ends.add(end)) {
-            for ((caller, returnState) in call.callers) enqueue(end, caller, returnState)
+            for ((caller, returnState) in call.callers) resume(end, caller, returnState)
         }
     }
 
+    private fun resume(end: V, caller: Call<V>, returnState: RsmState) {
+        if (canContinue(returnState, end)) enqueue(end, caller, returnState)
+    }
+
+    private fun canContinue(state: RsmState, position: V): Boolean {
+        if (state.isFinal || state.nonterminalEdgesStorage.isNotEmpty()) return true
+        if (state.terminalEdgesStorage.isEmpty()) return false
+
+        return returnLookahead.getOrPut(state) { HashMap() }.getOrPut(position) {
+            input.getEdges(position).any { matchTerminal(state, it.label.terminal) != null }
+        }
+    }
+
+    private fun matchTerminal(state: RsmState, terminal: ITerminal?): RsmEdge? {
+        if (terminal == null) return null
+        val transitions = terminalTransitions.getOrPut(state) {
+            val index = HashMap<Symbol, RsmEdge>(state.terminalEdgesStorage.size * 2)
+            for (edge in state.terminalEdgesStorage) index.putIfAbsent(edge.symbol, edge)
+            index
+        }
+        return transitions[terminal]
+    }
+
     private fun followEdges(descriptor: Descriptor<V>) {
-        for (inputEdge in input.getEdges(descriptor.position)) {
-            val terminal = inputEdge.label.terminal
-            val transition = descriptor.state.terminalEdgesStorage.find { it.symbol == terminal }
-            if (transition != null) {
-                enqueue(inputEdge.targetVertex, descriptor.call, transition.destinationState)
+        if (descriptor.state.terminalEdgesStorage.isNotEmpty()) {
+            for (inputEdge in input.getEdges(descriptor.position)) {
+                val transition = matchTerminal(descriptor.state, inputEdge.label.terminal)
+                if (transition != null) {
+                    enqueue(inputEdge.targetVertex, descriptor.call, transition.destinationState)
+                }
             }
         }
         for (edge in descriptor.state.nonterminalEdgesStorage) {
             val callee = call((edge.symbol as Nonterminal).startState, descriptor.position)
             val continuation = Continuation(descriptor.call, edge.destinationState)
             if (callee.callers.add(continuation)) {
-                for (end in callee.ends) enqueue(end, continuation.caller, continuation.returnState)
+                for (end in callee.ends) resume(end, continuation.caller, continuation.returnState)
             }
         }
     }
