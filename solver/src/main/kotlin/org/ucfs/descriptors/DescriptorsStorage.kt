@@ -1,6 +1,5 @@
 package org.ucfs.descriptors
 
-import org.ucfs.collections.InternTable
 import java.util.LinkedList
 
 /**
@@ -9,9 +8,9 @@ import java.util.LinkedList
  */
 open class DescriptorsStorage<VertexType> {
     /**
-     * Descriptors already scheduled or explicitly marked as handled.
+     * Collection of already handled descriptors, accessible via descriptor's hashcode
      */
-    private val handledDescriptors = InternTable<Descriptor<VertexType>>()
+    private val handledDescriptors = HashSet<Descriptor<VertexType>>()
 
     private val descriptorsToHandle = LinkedList<Descriptor<VertexType>>()
 
@@ -19,11 +18,11 @@ open class DescriptorsStorage<VertexType> {
 
 
     fun addToHandled(descriptor: Descriptor<VertexType>) {
-        handledDescriptors.addIfAbsent(descriptor)
+        handledDescriptors.add(descriptor)
     }
 
     fun add(descriptor: Descriptor<VertexType>) {
-        if (handledDescriptors.addIfAbsent(descriptor)) {
+        if (!handledDescriptors.contains(descriptor)) {
             descriptorsToHandle.addLast(descriptor)
         }
     }

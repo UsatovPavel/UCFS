@@ -1,6 +1,5 @@
 package org.ucfs.parser
 
-import org.ucfs.collections.InternTable
 import org.ucfs.input.ILabel
 import org.ucfs.parser.context.Context
 import org.ucfs.rsm.RsmEdge
@@ -24,15 +23,11 @@ internal class CompactReachabilityParser<V, L : ILabel>(private val context: Con
     }
 
     private data class Continuation<V>(val caller: Call<V>, val returnState: RsmState)
-    private data class Descriptor<V>(val position: V, val call: Call<V>, val state: RsmState) {
-        private val cachedHash = ((position?.hashCode() ?: 0) * 31 + call.hashCode()) * 31 + state.hashCode()
-
-        override fun hashCode() = cachedHash
-    }
+    private data class Descriptor<V>(val position: V, val call: Call<V>, val state: RsmState)
 
     private val input = context.input
     private val calls = HashMap<RsmState, MutableMap<V, Call<V>>>()
-    private val scheduled = InternTable<Descriptor<V>>(hashGuard = true)
+    private val scheduled = HashSet<Descriptor<V>>()
     private val queue = ArrayDeque<Descriptor<V>>()
     private val results = HashSet<Pair<V, V>>()
     private val terminalTransitions = IdentityHashMap<RsmState, Map<Symbol, RsmEdge>>()
@@ -50,7 +45,7 @@ internal class CompactReachabilityParser<V, L : ILabel>(private val context: Con
 
     private fun enqueue(position: V, call: Call<V>, state: RsmState) {
         val descriptor = Descriptor(position, call, state)
-        if (scheduled.addIfAbsent(descriptor)) queue.addLast(descriptor)
+        if (scheduled.add(descriptor)) queue.addLast(descriptor)
     }
 
     private fun call(start: RsmState, origin: V): Call<V> {
