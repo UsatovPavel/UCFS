@@ -63,8 +63,18 @@ internal class CompactReachabilityParser<V, L : ILabel>(private val context: Con
             results.add(call.origin to end)
         }
         if (call.ends.add(end)) {
-            for ((caller, returnState) in call.callers) enqueue(end, caller, returnState)
+            for ((caller, returnState) in call.callers) resume(end, caller, returnState)
         }
+    }
+
+    private fun resume(end: V, caller: Call<V>, returnState: RsmState) {
+        if (canContinue(returnState, end)) enqueue(end, caller, returnState)
+    }
+
+    private fun canContinue(state: RsmState, position: V): Boolean {
+        if (state.isFinal || state.nonterminalEdgesStorage.isNotEmpty()) return true
+        if (state.terminalEdgesStorage.isEmpty()) return false
+        return input.getEdges(position).any { matchTerminal(state, it.label.terminal) != null }
     }
 
     private fun matchTerminal(state: RsmState, terminal: ITerminal?): RsmEdge? {
@@ -88,7 +98,7 @@ internal class CompactReachabilityParser<V, L : ILabel>(private val context: Con
             val callee = call((edge.symbol as Nonterminal).startState, descriptor.position)
             val continuation = Continuation(descriptor.call, edge.destinationState)
             if (callee.callers.add(continuation)) {
-                for (end in callee.ends) enqueue(end, continuation.caller, continuation.returnState)
+                for (end in callee.ends) resume(end, continuation.caller, continuation.returnState)
             }
         }
     }
