@@ -1,10 +1,5 @@
 plugins {
-    kotlin("jvm")
-    jacoco
-}
-
-jacoco{
-    toolVersion = "0.8.14"
+    kotlin("jvm") version "1.9.20"
 }
 
 group = "org.pl"
@@ -43,7 +38,6 @@ tasks.test {
         "-Dwrite_case_time=$write_case_time"
     )
 }
-
 kotlin {
     jvmToolchain(11)
 }

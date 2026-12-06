@@ -22,48 +22,14 @@ sealed interface Regexp {
     }
 
     fun getAlphabet(): Set<DerivedSymbol> {
-        val alphabet = LinkedHashSet<DerivedSymbol>()
-        val pending = ArrayDeque<Regexp>()
-        pending.addLast(this)
-        while (pending.isNotEmpty()) {
-            when (val expression = pending.removeLast()) {
-                is Empty, is Epsilon -> Unit
-                is DerivedSymbol -> alphabet.add(expression)
-                is Concat -> {
-                    pending.addLast(expression.tail)
-                    pending.addLast(expression.head)
-                }
-                is Alternative -> {
-                    pending.addLast(expression.right)
-                    pending.addLast(expression.left)
-                }
-                is Many -> pending.addLast(expression.exp)
-            }
+        return when (this) {
+            is Empty -> emptySet()
+            is Epsilon -> emptySet()
+            is DerivedSymbol -> setOf(this)
+            is Concat -> head.getAlphabet() + tail.getAlphabet()
+            is Alternative -> left.getAlphabet() + right.getAlphabet()
+            is Many -> exp.getAlphabet()
         }
-        return alphabet
-    }
-
-    /** Symbols that can start a word accepted by this expression, in source order. */
-    fun getFirstSymbols(): Set<DerivedSymbol> {
-        val first = LinkedHashSet<DerivedSymbol>()
-        val pending = ArrayDeque<Regexp>()
-        pending.addLast(this)
-        while (pending.isNotEmpty()) {
-            when (val expression = pending.removeLast()) {
-                is Empty, is Epsilon -> Unit
-                is DerivedSymbol -> first.add(expression)
-                is Concat -> {
-                    if (expression.head.acceptEpsilon()) pending.addLast(expression.tail)
-                    pending.addLast(expression.head)
-                }
-                is Alternative -> {
-                    pending.addLast(expression.right)
-                    pending.addLast(expression.left)
-                }
-                is Many -> pending.addLast(expression.exp)
-            }
-        }
-        return first
     }
 }
 

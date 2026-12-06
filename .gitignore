@@ -2,8 +2,6 @@
 *.log
 *.logs
 
-bin/
-
 .gradle
 !gradle/wrapper/gradle-wrapper.jar
 **/build/
@@ -11,7 +9,6 @@ bin/
 ### IntelliJ IDEA ###
 .idea
 ./test-shared/gen
-/test-shared/gen/
 ### VS Code ###
 .vscode/
 
@@ -33,6 +30,3 @@ bin/
 
 ### Large datasets ###
 /benchmarks/src/test/resources/java/correct/*
-
-# Kotlin compiler session cache
-.kotlin/

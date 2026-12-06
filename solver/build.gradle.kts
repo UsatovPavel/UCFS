@@ -1,9 +1,8 @@
 plugins {
     java
-    kotlin("jvm")
-    kotlin("plugin.allopen")
+    kotlin("jvm") version "1.9.20"
+    kotlin("plugin.allopen") version "1.9.20"
 }
-
 
 repositories {
     mavenCentral()
@@ -26,7 +25,4 @@ dependencies {
 
 kotlin { jvmToolchain(11) }
 
-tasks.test { 
-    useJUnitPlatform() 
-}
-
+tasks.test { useJUnitPlatform() }

@@ -1,7 +1,6 @@
 plugins {
-    kotlin("jvm")
+    kotlin("jvm") version "1.9.20"
 }
-
 
 repositories {
     mavenCentral()
@@ -16,7 +15,6 @@ dependencies {
 tasks.test {
     useJUnitPlatform()
 }
-
 kotlin {
     jvmToolchain(11)
 }
