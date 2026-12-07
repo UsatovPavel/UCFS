@@ -28,6 +28,9 @@ internal class CompactReachabilityParser<V, L : ILabel>(private val context: Con
     private val input = context.input
     private val calls = HashMap<RsmState, MutableMap<V, Call<V>>>()
     private val scheduled = HashSet<Descriptor<V>>()
+    private val finalPositions = if (supportsFinalPositionGrouping(context.fictiveStartState)) {
+        ScheduledPositions<Call<V>, V>()
+    } else null
     private val queue = ArrayDeque<Descriptor<V>>()
     private val results = HashSet<Pair<V, V>>()
     private val terminalTransitions = IdentityHashMap<RsmState, Map<Symbol, RsmEdge>>()
@@ -45,7 +48,43 @@ internal class CompactReachabilityParser<V, L : ILabel>(private val context: Con
 
     private fun enqueue(position: V, call: Call<V>, state: RsmState) {
         val descriptor = Descriptor(position, call, state)
-        if (scheduled.add(descriptor)) queue.addLast(descriptor)
+        val added = if (finalPositions != null && isFinalWithoutTransitions(state)) {
+            finalPositions.add(call, state, position)
+        } else scheduled.add(descriptor)
+        if (added) queue.addLast(descriptor)
+    }
+
+    private fun isFinalWithoutTransitions(state: RsmState): Boolean =
+        state.isFinal && state.terminalEdgesStorage.isEmpty() && state.nonterminalEdgesStorage.isEmpty()
+
+    private fun supportsFinalPositionGrouping(start: RsmState): Boolean {
+        val visited = IdentityHashMap<RsmState, Boolean>()
+        val finalStateGroups = HashMap<RsmState, Boolean>()
+        val pending = ArrayDeque<RsmState>()
+        pending.addLast(start)
+        while (pending.isNotEmpty()) {
+            val state = pending.removeLast()
+            if (visited.put(state, true) != null) continue
+            // Equal states share a descriptor key, even if they have different outgoing edges.
+            if (state.isFinal) {
+                val group = isFinalWithoutTransitions(state)
+                val previous = finalStateGroups.putIfAbsent(state, group)
+                if (previous != null && previous != group) return false
+            }
+            for (edge in state.terminalEdgesStorage) pending.addLast(edge.destinationState)
+            for (edge in state.nonterminalEdgesStorage) {
+                val nonterminal = edge.symbol as? Nonterminal ?: return false
+                val entry = try {
+                    nonterminal.startState
+                } catch (_: UninitializedPropertyAccessException) {
+                    // Leave unused incomplete rules to the original lazy traversal.
+                    return false
+                }
+                pending.addLast(entry)
+                pending.addLast(edge.destinationState)
+            }
+        }
+        return true
     }
 
     private fun call(start: RsmState, origin: V): Call<V> {
