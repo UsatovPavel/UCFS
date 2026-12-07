@@ -1,5 +1,7 @@
 package org.ucfs.descriptors
 
+import org.ucfs.sppf.node.EmptyType
+import org.ucfs.sppf.node.LeafSppfNode
 import java.util.LinkedList
 
 /**
@@ -8,9 +10,9 @@ import java.util.LinkedList
  */
 open class DescriptorsStorage<VertexType> {
     /**
-     * Collection of already handled descriptors, accessible via descriptor's hashcode
+     * First handled descriptor for each value key.
      */
-    private val handledDescriptors = HashSet<Descriptor<VertexType>>()
+    private val handledDescriptors = HashMap<Descriptor<VertexType>, Descriptor<VertexType>>()
 
     private val descriptorsToHandle = LinkedList<Descriptor<VertexType>>()
 
@@ -18,11 +20,11 @@ open class DescriptorsStorage<VertexType> {
 
 
     fun addToHandled(descriptor: Descriptor<VertexType>) {
-        handledDescriptors.add(descriptor)
+        handledDescriptors.putIfAbsent(descriptor, descriptor)
     }
 
     fun add(descriptor: Descriptor<VertexType>) {
-        if (!handledDescriptors.contains(descriptor)) {
+        if (!handledDescriptors.containsKey(descriptor)) {
             descriptorsToHandle.addLast(descriptor)
         }
     }
@@ -32,8 +34,17 @@ open class DescriptorsStorage<VertexType> {
      * @return default descriptor if there is available one, null otherwise
      */
     fun nextToHandle(): Descriptor<VertexType>? {
-        if (!isEmpty()) {
-            return descriptorsToHandle.removeLast()
+        while (!isEmpty()) {
+            val pending = descriptorsToHandle.removeLast()
+            val handled = handledDescriptors[pending]
+            // Value-equal states or stack nodes can have different physical continuations.
+            if (handled == null || handled.rsmState !== pending.rsmState || handled.gssNode !== pending.gssNode) {
+                return pending
+            }
+            val prefix = pending.sppfNode
+            if (handled.sppfNode !== prefix && !(prefix is LeafSppfNode && prefix.type is EmptyType)) {
+                return pending
+            }
         }
         return null
     }
