@@ -115,7 +115,8 @@ internal class CompactReachabilityParser<V, L : ILabel>(private val context: Con
         if (state.isFinal || state.nonterminalEdgesStorage.isNotEmpty()) return true
         if (state.terminalEdgesStorage.isEmpty()) return false
         return returnLookahead.getOrPut(state) { HashMap() }.getOrPut(position) {
-            input.getEdges(position).any { matchTerminal(state, it.label.terminal) != null }
+            input.getEdges(position).any { matchTerminal(state, it.label.terminal) != null } ||
+                context.indexedTerminalEdges?.hasMatch(position, state) == true
         }
     }
 
@@ -130,7 +131,11 @@ internal class CompactReachabilityParser<V, L : ILabel>(private val context: Con
     }
 
     private fun followEdges(descriptor: Descriptor<V>) {
-        for (inputEdge in input.getEdges(descriptor.position)) {
+        val physical = input.getEdges(descriptor.position)
+        context.indexedTerminalEdges?.forEachAdditional(descriptor.position, descriptor.state, physical) { edge, transition, _ ->
+            enqueue(edge.targetVertex, descriptor.call, transition.destinationState)
+        }
+        for (inputEdge in physical) {
             val transition = matchTerminal(descriptor.state, inputEdge.label.terminal)
             if (transition != null) {
                 enqueue(inputEdge.targetVertex, descriptor.call, transition.destinationState)

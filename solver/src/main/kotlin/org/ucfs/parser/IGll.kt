@@ -26,6 +26,7 @@ interface IGll<InputNodeType, LabelType : ILabel> {
      * @return Pair of derivation tree root and collection of reachability pairs
      */
     fun parse(): Set<RangeSppfNode<InputNodeType>> {
+        ctx.indexedTerminalEdges?.clear()
         ctx.parseResults = HashSet()
         initDescriptors(ctx.input)
 

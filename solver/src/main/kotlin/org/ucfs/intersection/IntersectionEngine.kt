@@ -20,7 +20,12 @@ object IntersectionEngine : IIntersectionEngine {
         descriptor: Descriptor<VertexType>,
     ) {
 
-        for (inputEdge in gll.ctx.input.getEdges(descriptor.inputPosition)) {
+        val ctx = gll.ctx
+        val physical = ctx.input.getEdges(descriptor.inputPosition)
+        ctx.indexedTerminalEdges?.forEachAdditional(descriptor.inputPosition, descriptor.rsmState, physical) { edge, transition, terminal ->
+            gll.handleTerminalEdge(descriptor, edge, transition.destinationState, terminal)
+        }
+        for (inputEdge in physical) {
             val inputTerminal = inputEdge.label.terminal
             val rsmEdge = descriptor.rsmState.terminalEdgesStorage.find {
                 it.symbol == inputTerminal
