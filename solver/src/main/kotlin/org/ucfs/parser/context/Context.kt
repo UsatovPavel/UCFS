@@ -35,16 +35,21 @@ class Context<InputNodeType, LabelType : ILabel>(
 
     private val terminalTransitions = IdentityHashMap<RsmState, Map<Symbol, RsmEdge>>()
 
+    private val returnLookahead = IdentityHashMap<RsmState, MutableMap<InputNodeType, Boolean>>()
+
     internal fun beginParse() {
         indexedTerminalEdges?.clear()
         terminalTransitions.clear()
+        returnLookahead.clear()
     }
 
     internal fun canContinue(state: RsmState, position: InputNodeType): Boolean {
         if (state.isFinal || state.nonterminalEdgesStorage.isNotEmpty()) return true
         if (state.terminalEdgesStorage.isEmpty()) return false
-        return input.getEdges(position).any { matchTerminal(state, it.label.terminal) != null } ||
-            indexedTerminalEdges?.hasMatch(position, state) == true
+        return returnLookahead.getOrPut(state) { HashMap() }.getOrPut(position) {
+            input.getEdges(position).any { matchTerminal(state, it.label.terminal) != null } ||
+                indexedTerminalEdges?.hasMatch(position, state) == true
+        }
     }
 
     internal fun matchTerminal(state: RsmState, terminal: ITerminal?): RsmEdge? {

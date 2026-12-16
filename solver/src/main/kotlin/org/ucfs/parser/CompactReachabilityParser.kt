@@ -30,7 +30,6 @@ internal class CompactReachabilityParser<V, L : ILabel>(private val context: Con
     } else null
     private val queue = ArrayDeque<Descriptor<V>>()
     private val results = HashSet<Pair<V, V>>()
-    private val returnLookahead = IdentityHashMap<RsmState, MutableMap<V, Boolean>>()
 
     fun parse(): Set<RangeSppfNode<V>> {
         for (start in input.getInputStartVertices()) call(context.fictiveStartState, start)
@@ -104,16 +103,7 @@ internal class CompactReachabilityParser<V, L : ILabel>(private val context: Con
     }
 
     private fun resume(end: V, caller: Call<V>, returnState: RsmState) {
-        if (canContinue(returnState, end)) enqueue(end, caller, returnState)
-    }
-
-    private fun canContinue(state: RsmState, position: V): Boolean {
-        if (state.isFinal || state.nonterminalEdgesStorage.isNotEmpty()) return true
-        if (state.terminalEdgesStorage.isEmpty()) return false
-        return returnLookahead.getOrPut(state) { HashMap() }.getOrPut(position) {
-            input.getEdges(position).any { context.matchTerminal(state, it.label.terminal) != null } ||
-                context.indexedTerminalEdges?.hasMatch(position, state) == true
-        }
+        if (context.canContinue(returnState, end)) enqueue(end, caller, returnState)
     }
 
     private fun followEdges(descriptor: Descriptor<V>) {
