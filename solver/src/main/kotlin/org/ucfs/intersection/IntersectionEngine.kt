@@ -26,10 +26,7 @@ object IntersectionEngine : IIntersectionEngine {
             gll.handleTerminalEdge(descriptor, edge, transition.destinationState, terminal)
         }
         for (inputEdge in physical) {
-            val inputTerminal = inputEdge.label.terminal
-            val rsmEdge = descriptor.rsmState.terminalEdgesStorage.find {
-                it.symbol == inputTerminal
-            }
+            val rsmEdge = ctx.matchTerminal(descriptor.rsmState, inputEdge.label.terminal)
             if (rsmEdge != null) {
                 gll.handleTerminalEdge(
                     descriptor, inputEdge, rsmEdge.destinationState, rsmEdge.symbol as ITerminal

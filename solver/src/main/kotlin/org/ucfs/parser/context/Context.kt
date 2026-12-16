@@ -7,6 +7,10 @@ import org.ucfs.input.ILabel
 import org.ucfs.input.ITerminalIndexedInputGraph
 import org.ucfs.intersection.IndexedTerminalEdges
 import org.ucfs.rsm.RsmState
+import org.ucfs.rsm.RsmEdge
+import org.ucfs.rsm.symbol.ITerminal
+import org.ucfs.rsm.symbol.Symbol
+import java.util.IdentityHashMap
 import org.ucfs.sppf.SppfStorage
 import org.ucfs.sppf.node.RangeSppfNode
 
@@ -28,6 +32,23 @@ class Context<InputNodeType, LabelType : ILabel>(
 
     internal val indexedTerminalEdges =
         (input as? ITerminalIndexedInputGraph<InputNodeType, LabelType>)?.let { IndexedTerminalEdges(it) }
+
+    private val terminalTransitions = IdentityHashMap<RsmState, Map<Symbol, RsmEdge>>()
+
+    internal fun beginParse() {
+        indexedTerminalEdges?.clear()
+        terminalTransitions.clear()
+    }
+
+    internal fun matchTerminal(state: RsmState, terminal: ITerminal?): RsmEdge? {
+        if (terminal == null) return null
+        val transitions = terminalTransitions.getOrPut(state) {
+            val index = HashMap<Symbol, RsmEdge>(state.terminalEdgesStorage.size * 2)
+            for (edge in state.terminalEdgesStorage) index.putIfAbsent(edge.symbol, edge)
+            index
+        }
+        return transitions[terminal]
+    }
 
     /**
      * Collection of descriptors
