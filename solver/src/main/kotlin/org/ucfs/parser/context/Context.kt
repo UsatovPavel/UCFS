@@ -40,6 +40,13 @@ class Context<InputNodeType, LabelType : ILabel>(
         terminalTransitions.clear()
     }
 
+    internal fun canContinue(state: RsmState, position: InputNodeType): Boolean {
+        if (state.isFinal || state.nonterminalEdgesStorage.isNotEmpty()) return true
+        if (state.terminalEdgesStorage.isEmpty()) return false
+        return input.getEdges(position).any { matchTerminal(state, it.label.terminal) != null } ||
+            indexedTerminalEdges?.hasMatch(position, state) == true
+    }
+
     internal fun matchTerminal(state: RsmState, terminal: ITerminal?): RsmEdge? {
         if (terminal == null) return null
         val transitions = terminalTransitions.getOrPut(state) {

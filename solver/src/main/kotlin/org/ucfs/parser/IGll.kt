@@ -69,7 +69,7 @@ interface IGll<InputNodeType, LabelType : ILabel> {
             descriptor.gssNode, destinationRsmState, descriptor.inputPosition, rsmStartState, descriptor.sppfNode
         )
 
-        var newDescriptor = Descriptor(
+        val newDescriptor = Descriptor(
             descriptor.inputPosition, newGssNode, rsmStartState, getEmptyRange()
         )
         ctx.descriptors.add(newDescriptor)
@@ -85,11 +85,10 @@ interface IGll<InputNodeType, LabelType : ILabel> {
 
             val newSppfNode = ctx.sppfStorage.addIntermediateNode(leftSubRange, rightSubRange)
 
-            //TODO why these parameters???
-            newDescriptor = Descriptor(
-                rangeToPop.inputRange!!.to, descriptor.gssNode, destinationRsmState, newSppfNode
-            )
-            ctx.descriptors.add(newDescriptor)
+            val end = rangeToPop.inputRange!!.to
+            if (ctx.canContinue(destinationRsmState, end)) {
+                ctx.descriptors.add(Descriptor(end, descriptor.gssNode, destinationRsmState, newSppfNode))
+            }
         }
     }
 

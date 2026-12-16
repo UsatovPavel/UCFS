@@ -90,6 +90,8 @@ class Gll<VertexType, LabelType : ILabel> private constructor(
             ), descriptor.gssNode.rsm, childSppf
         )
         val newRange = ctx.sppfStorage.addIntermediateNode(leftRange, rightRange)
+        // Attach the alternative to the shared forest even when the caller cannot resume.
+        if (!ctx.canContinue(poppedGssEdge.state, descriptor.inputPosition)) return
         val newDescriptor = Descriptor(
             descriptor.inputPosition, poppedGssEdge.gssNode, poppedGssEdge.state, newRange
         )
