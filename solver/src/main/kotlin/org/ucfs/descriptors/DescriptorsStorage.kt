@@ -18,10 +18,23 @@ open class DescriptorsStorage<VertexType> {
      */
     private val handledDescriptors = HashMap<Descriptor<VertexType>, Descriptor<VertexType>>()
 
-    // A final position still needs its forest prefix. Empty and epsilon prefixes
-    // can both be present at the same end. Keep additional keys in handledDescriptors.
+    // Empty and epsilon prefixes can both be present at one end. Usually
+    // a position has just one canonical range, so allocate extras only on collision.
     private class Ends<V> {
-        val prefixes = HashMap<V, RangeSppfNode<V>>()
+        private val prefixes = HashMap<V, RangeSppfNode<V>>()
+        private var extra: HashMap<Pair<V, RangeSppfNode<V>>, RangeSppfNode<V>>? = null
+
+        fun record(d: Descriptor<V>) {
+            val first = prefixes.putIfAbsent(d.inputPosition, d.sppfNode)
+            if (first == null || first == d.sppfNode) return
+            val more = extra ?: HashMap<Pair<V, RangeSppfNode<V>>, RangeSppfNode<V>>().also { extra = it }
+            more.putIfAbsent(d.inputPosition to d.sppfNode, d.sppfNode)
+        }
+
+        fun lookup(d: Descriptor<V>): RangeSppfNode<V>? {
+            val first = prefixes[d.inputPosition] ?: return null
+            return if (first == d.sppfNode) first else extra?.get(d.inputPosition to d.sppfNode)
+        }
     }
 
     private val finals = IdentityHashMap<GssNode<VertexType>, IdentityHashMap<RsmState, Ends<VertexType>>>()
@@ -29,9 +42,12 @@ open class DescriptorsStorage<VertexType> {
     private fun isSink(state: RsmState) =
         state.isFinal && state.terminalEdgesStorage.isEmpty() && state.nonterminalEdgesStorage.isEmpty()
 
-    private fun groupedPrefix(d: Descriptor<VertexType>): RangeSppfNode<VertexType>? {
-        if (!isSink(d.rsmState)) return null
-        return finals[d.gssNode]?.get(d.rsmState)?.prefixes?.get(d.inputPosition)
+    private fun handledPrefix(d: Descriptor<VertexType>, pending: Boolean): RangeSppfNode<VertexType>? {
+        if (isSink(d.rsmState)) return finals[d.gssNode]?.get(d.rsmState)?.lookup(d)
+        val handled = handledDescriptors[d] ?: return null
+        // Value-equal states or stack nodes can have different physical continuations.
+        if (pending && (handled.rsmState !== d.rsmState || handled.gssNode !== d.gssNode)) return null
+        return handled.sppfNode
     }
 
     private val descriptorsToHandle = LinkedList<Descriptor<VertexType>>()
@@ -46,14 +62,14 @@ open class DescriptorsStorage<VertexType> {
         if (isSink(descriptor.rsmState)) {
             val row = finals.getOrPut(descriptor.gssNode) { IdentityHashMap() }
                 .getOrPut(descriptor.rsmState) { Ends() }
-            val first = row.prefixes.putIfAbsent(descriptor.inputPosition, descriptor.sppfNode)
-            if (first == null || first == descriptor.sppfNode) return
+            row.record(descriptor)
+            return
         }
         handledDescriptors.putIfAbsent(descriptor, descriptor)
     }
 
     fun add(descriptor: Descriptor<VertexType>) {
-        if (groupedPrefix(descriptor) != descriptor.sppfNode && !handledDescriptors.containsKey(descriptor)) {
+        if (handledPrefix(descriptor, pending = false) == null) {
             descriptorsToHandle.addLast(descriptor)
         }
     }
@@ -65,18 +81,9 @@ open class DescriptorsStorage<VertexType> {
     fun nextToHandle(): Descriptor<VertexType>? {
         while (!isEmpty()) {
             val pending = descriptorsToHandle.removeLast()
-            val first = groupedPrefix(pending)
-            if (first == pending.sppfNode) {
-                if (first !== pending.sppfNode && !isEmptyPrefix(pending.sppfNode)) return pending
-                continue
-            }
-            val handled = handledDescriptors[pending]
-            // Value-equal states or stack nodes can have different physical continuations.
-            if (handled == null || handled.rsmState !== pending.rsmState || handled.gssNode !== pending.gssNode) {
-                return pending
-            }
+            val handled = handledPrefix(pending, pending = true) ?: return pending
             val prefix = pending.sppfNode
-            if (handled.sppfNode !== prefix && !isEmptyPrefix(prefix)) {
+            if (handled !== prefix && !isEmptyPrefix(prefix)) {
                 return pending
             }
         }
