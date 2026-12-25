@@ -113,7 +113,7 @@ class Gll<VertexType, LabelType : ILabel> private constructor(
         engine.handleEdges(this, descriptor)
     }
 
-    private fun handleTerminalRsmState(descriptor: Descriptor<VertexType>) {
+    internal fun handleTerminalRsmState(descriptor: Descriptor<VertexType>) {
         val matchedRange = if (descriptor.sppfNode.type is EmptyType) {
             val node = getEpsilonRange(descriptor)
             //TODO fix
